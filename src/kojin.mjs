@@ -19,8 +19,8 @@
  *
  * ■ 確かめること（前の firestore.rules の member_claims の決まりと同じ）
  *   ・回数：通信元（IP）ごとに 1 分 10 回・団体ごとに 1 分 60 回（RATE_KOJIN・RATE_KOJIN_GROUP）
- *   ・団体：帳面（group_accounts）があり、確認済み（verified）か今ある団体の猶予のあいだ
- *   ・鍵：6 字（I・L・O・0・1 を除く大文字と数字）か、12/2 までの 4 桁か、期限内の招待の合言葉
+ *   ・団体：帳面（group_accounts）があり、確認済み（verified）（今ある団体の猶予は 11/10 に終わり、12/4 に外した）
+ *   ・鍵：6 字（I・L・O・0・1 を除く大文字と数字）か、期限内の招待の合言葉（4 桁は 12/3 から「4桁は終わり」）
  *   ・部員：逆引き表の memberId が名簿にいて、在籍している（卒業・退部でない。2026-11-26 本人。src/zaiseki.mjs）
  *   試した結果は D1（kojin_tries）に数だけ残す（人・通信元・団体は置かない）
  *
@@ -32,10 +32,8 @@
 import { 印を強いるか } from './kagi.mjs';
 import { 在籍の状態 } from './zaiseki.mjs';
 
-/** 今ある団体の確認の猶予の終わり（firestore.rules の inGracePeriod・アプリの src/mailKakunin.js と同じ日） */
-export const 猶予の終わり = Date.parse('2026-11-10T00:00:00Z');
-/** 4 桁の個人ID を使える終わり（firestore.rules の legacyIdUsable・アプリの src/kojinId.js と同じ日） */
-export const 四桁の終わり = Date.parse('2026-12-03T00:00:00Z');
+// 今ある団体の確認の猶予（11/10 まで）と 4 桁の個人ID（12/2 まで）は、期限が過ぎたので 12/4 に外した。
+// 4 桁の鍵・4 桁の証は、いつでも断る（決まりの isClaimedMember・アプリの src/kojinId.js と同じ）
 const 六字の形 = /^[A-HJKMNP-Z2-9]{6}$/;
 const 四桁の形 = /^[0-9]{4}$/;
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
@@ -155,7 +153,7 @@ const 時刻 = (欄) => (欄 && 欄.timestampValue ? Date.parse(欄.timestampVal
  */
 export function 入れてよいか({ 鍵, 帳面, 逆引き, 今 }) {
   if (!帳面) return '見つからない';
-  if (!真偽(帳面.fields && 帳面.fields.verified) && !(今 < 猶予の終わり)) return '団体がまだ';
+  if (!真偽(帳面.fields && 帳面.fields.verified)) return '団体がまだ';
   if (!逆引き) return '見つからない';
   const 欄 = 逆引き.fields || {};
   // 消した印の行（アプリが行を消す代わりに書く。kyudoscoremanager_app の src/kojinId.js）は無いものとして扱う
@@ -166,7 +164,7 @@ export function 入れてよいか({ 鍵, 帳面, 逆引き, 今 }) {
     return Number.isFinite(期限) && 期限 > 今 ? '通す' : '期限切れ';
   }
   if (六字の形.test(鍵)) return '通す';
-  if (四桁の形.test(鍵)) return 今 < 四桁の終わり ? '通す' : '4桁は終わり';
+  if (四桁の形.test(鍵)) return '4桁は終わり';
   return '見つからない';
 }
 
@@ -315,9 +313,8 @@ export async function 部員を確かめる(request, env, 本人, 道具) {
                 .pop()
             )
           )
-          .filter((id) => 六字の形.test(id) || (四桁の形.test(id) && 今 < 四桁の終わり));
-        // 6 字を先に（4 桁は 12/3 で使えなくなる）
-        本当のID = 候補.find((id) => 六字の形.test(id)) || 候補[0] || '';
+          .filter((id) => 六字の形.test(id));
+        本当のID = 候補[0] || '';
       } catch {
         本当のID = '';
       }

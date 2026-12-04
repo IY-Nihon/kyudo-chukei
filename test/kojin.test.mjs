@@ -11,8 +11,6 @@ import {
   入れてよいか,
   サービスアカウントを選ぶ,
   証の控えを忘れる,
-  猶予の終わり,
-  四桁の終わり,
 } from '../src/kojin.mjs';
 
 /** テスト用のサービスアカウント（本物の RSA の鍵。署名だけ使う） */
@@ -198,14 +196,15 @@ test('入れない：卒業・退部にした人（11/26 本人）。在籍の�
   assert.strictEqual((await 試す('MDSU3W')).結果, '入れた');
 });
 
-test('入れてよいか：猶予のあいだは確認前の団体も通す。12/2 までは 4 桁も通す。期限内の招待は通す', () => {
+test('入れてよいか：確認前の団体・4 桁は、前の期限の日付でも断る（12/4 に外した）。6 字と期限内の招待は通す', () => {
   const 帳面 = { fields: {} };
   const 逆 = (鍵の欄 = {}) => ({ fields: { memberId: 欄.字('m1'), ...鍵の欄 } });
-  assert.strictEqual(入れてよいか({ 鍵: 'K7MP3X', 帳面, 逆引き: 逆(), 今: 猶予の終わり - 1 }), '通す');
-  assert.strictEqual(入れてよいか({ 鍵: 'K7MP3X', 帳面, 逆引き: 逆(), 今: 猶予の終わり }), '団体がまだ');
+  const 前の猶予 = Date.parse('2026-11-09T00:00:00Z');
+  const 前の四桁 = Date.parse('2026-12-02T00:00:00Z');
+  assert.strictEqual(入れてよいか({ 鍵: 'K7MP3X', 帳面, 逆引き: 逆(), 今: 前の猶予 }), '団体がまだ');
   const 済み = { fields: { verified: 欄.真 } };
-  assert.strictEqual(入れてよいか({ 鍵: '1234', 帳面: 済み, 逆引き: 逆(), 今: 四桁の終わり - 1 }), '通す');
-  assert.strictEqual(入れてよいか({ 鍵: '1234', 帳面: 済み, 逆引き: 逆(), 今: 四桁の終わり }), '4桁は終わり');
+  assert.strictEqual(入れてよいか({ 鍵: 'K7MP3X', 帳面: 済み, 逆引き: 逆(), 今: 前の猶予 }), '通す');
+  assert.strictEqual(入れてよいか({ 鍵: '1234', 帳面: 済み, 逆引き: 逆(), 今: 前の四桁 }), '4桁は終わり');
   assert.strictEqual(
     入れてよいか({
       鍵: 'b'.repeat(32),
@@ -335,9 +334,9 @@ test('招待リンクで入った人の証には、本当の個人ID（kojinId�
   });
   assert.strictEqual(証.kojinId.stringValue, 'K7MP3X');
   assert.strictEqual(証.personalId.stringValue, 招待の鍵);
-  // 4 桁だけなら 4 桁（12/2 まで）
+  // 4 桁だけなら添えない（4 桁は 12/3 から使えない）
   証 = await 入る({ '/groups/100001/member_lookup/1023': { memberId: 欄.字('m1') } });
-  assert.strictEqual(証.kojinId.stringValue, '1023');
+  assert.ok(!('kojinId' in 証));
   // 個人ID が無い・引けないときは添えないが、ログインは通す
   証 = await 入る({});
   assert.ok(!('kojinId' in 証));

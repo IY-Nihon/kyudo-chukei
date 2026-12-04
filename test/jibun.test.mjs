@@ -15,7 +15,7 @@ import {
   idの上限,
   確かめの控えを忘れる,
 } from '../src/jibun.mjs';
-import { 証の控えを忘れる, 猶予の終わり } from '../src/kojin.mjs';
+import { 証の控えを忘れる } from '../src/kojin.mjs';
 
 const 企画 = 'kyudoscoremanager';
 const 根の名 = `projects/${企画}/databases/(default)/documents`;
@@ -355,12 +355,11 @@ test('断る：鍵が無い（404）・匿名でない・所属の証が無い�
     assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 抜けた)).状態, 403, `${在籍}の人に記録を渡した`);
   }
   const 確認まだ = 団体の文書({ [`/group_accounts/${団体}`]: { verified: false } });
-  assert.ok(Date.parse('2026-11-20T00:00:00Z') > 猶予の終わり);
   assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 確認まだ)).状態, 403);
   const 四桁 = 団体の文書({
     [`/member_claims/${本人.sub}`]: { groupId: 団体, memberId: 'm1', personalId: '1234' },
   });
-  assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 四桁)).状態, 200, '12/3 より前の 4 桁は通す');
+  assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 四桁)).状態, 403, '4 桁の証に記録を渡した（12/4 に期限の日付を外した）');
   assert.strictEqual((await 呼ぶ({ 団体, 形: 'ぜんぶ' })).状態, 400);
   assert.strictEqual((await 呼ぶ({ 団体, 形: 'id', ids: [] })).状態, 400);
   assert.strictEqual(
