@@ -6,6 +6,7 @@
  * アプリが送る 3 つの形（写真の読み取り・出欠の読み取り・AI チャット）は通し、
  * アプリが使わない道具（Google 検索・コードの実行など）と cachedContent は断る。
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 中継しない体か, 体の骨 } from '../src/index.mjs';

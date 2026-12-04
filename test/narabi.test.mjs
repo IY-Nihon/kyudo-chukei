@@ -4,6 +4,7 @@
  *
  *   node --test test/*.mjs
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import worker, {

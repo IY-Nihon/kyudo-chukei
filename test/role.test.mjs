@@ -6,6 +6,7 @@
  * 以前は体の文字列を正規表現で置き換えていた。文字列の中に同じ字があっても
  * 書き換えてしまうので、JSON として読んで contents[].role だけを直す形にした。
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 道具の返事のroleを直す } from '../src/index.mjs';

@@ -7,6 +7,7 @@
  * 写真の読み取りが全部止まった。無料枠の上限（429）も模型ごとなので、別の模型なら通る。
  * 新しい順（3.8 → 3.7 → 3.6 → 3.5 → 2.5）に、次の模型で同じ体をもう一度送る。
  */
+import './helpers/quietStdout.cjs';
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { 候補の模型たち, 上流へ送る, 枠切れを忘れる } from '../src/index.mjs';

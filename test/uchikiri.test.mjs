@@ -5,6 +5,7 @@
  *
  * 2026-10-13：3.6 が混んで 3.8 に回り、その 3.8 が答えないまま 130〜150 秒たって Cloudflare に切られた（524）
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 上流へ送る } from '../src/index.mjs';

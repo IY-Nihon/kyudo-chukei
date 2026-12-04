@@ -1,4 +1,5 @@
 // 1 日の回数の上限（src/ichinichi.mjs）
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { 一日の枠に収まるか, 枠の日, 古い一日の数を消す, 既定の一日の上限 } from '../src/ichinichi.mjs';

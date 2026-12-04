@@ -4,6 +4,7 @@
  *
  *   node --test test/
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 在籍の状態, 在籍しているか } from '../src/zaiseki.mjs';

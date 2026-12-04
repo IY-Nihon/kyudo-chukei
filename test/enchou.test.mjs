@@ -3,6 +3,7 @@
  *
  *   node --test test/
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 期限を延ばす, 頼みを読む, 延ばせる持ち } from '../src/enchou.mjs';

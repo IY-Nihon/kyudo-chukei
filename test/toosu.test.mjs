@@ -4,6 +4,7 @@
  *
  *   node --test test/
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 通してよい人か, 通してよい人かと団体, 通す控えを忘れる, 届かないときの延長 } from '../src/index.mjs';

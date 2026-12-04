@@ -6,6 +6,7 @@
  * 503（模型が混んでいる）は鍵のせいではないが山が短いので、待って送り直す。
  * 写真の読み取りで 2 回続けて 503 になり、使う人が「解析に失敗」しか見られなかった（2026-09-20）
  */
+import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 送り直す訳, 混みの待ち } from '../src/index.mjs';
