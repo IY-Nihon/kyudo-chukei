@@ -128,3 +128,55 @@ test('古い日は 3 日より前を消す', async () => {
   await 古い一日の数を消す({ KAIZEN_DB: DB }, 昼);
   assert.deepEqual(DB.消した, ['2026-11-09']);
 });
+
+// ── 12/3 の点検：上限を越えた人が押し続けても、団体・全体の枠を減らさない（D1 の往復は 1 回のまま）──
+// 偽のDB は文を読まないので、ここは node:sqlite の上で本物の文を順に走らせる（D1 の batch と同じく 1 つの取引で）
+async function 本物のDB(t) {
+  let DatabaseSync;
+  try {
+    ({ DatabaseSync } = await import('node:sqlite'));
+  } catch {
+    t.skip('node:sqlite が使えない Node');
+    return null;
+  }
+  const 帳 = new DatabaseSync(':memory:');
+  t.after(() => 帳.close());
+  帳.exec('CREATE TABLE ichinichi (key TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)');
+  let 往復 = 0;
+  return {
+    帳,
+    往復: () => 往復,
+    prepare(sql) {
+      return { bind: (...値) => ({ sql, 値 }) };
+    },
+    async batch(たち) {
+      往復++;
+      帳.exec('BEGIN');
+      try {
+        const 出 = たち.map(({ sql, 値 }) => ({ results: 帳.prepare(sql).all(...値) }));
+        帳.exec('COMMIT');
+        return 出;
+      } catch (e) {
+        帳.exec('ROLLBACK');
+        throw e;
+      }
+    },
+  };
+}
+
+test('人の上限を越えて押し続けても、団体・全体の枠は減らない。同じ団体のほかの人は残りを使える', async (t) => {
+  const DB = await 本物のDB(t);
+  if (!DB) return;
+  const env = { KAIZEN_DB: DB, DAILY_PERSON: '1', DAILY_GROUP: '2', DAILY_TOTAL: '2' };
+  const 甲 = { 企画: 'p', 人: 'a', 団体: 'g' };
+  assert.equal((await 一日の枠に収まるか(env, 甲, 昼)).収まる, true);
+  for (let i = 0; i < 5; i++) assert.deepEqual(await 一日の枠に収まるか(env, 甲, 昼), { 収まる: false, 越えた: '人' });
+  // 団体と全体は 1 のまま（甲の 1 回目だけ）
+  const 数たち = DB.帳.prepare('SELECT n FROM ichinichi ORDER BY n').all().map((r) => r.n);
+  assert.deepEqual(数たち, [1, 1, 6]);
+  assert.equal((await 一日の枠に収まるか(env, { 企画: 'p', 人: 'b', 団体: 'g' }, 昼)).収まる, true);
+  // 団体の上限（2）に届いたあと：丙は団体で断られ、全体は減らない
+  assert.deepEqual(await 一日の枠に収まるか(env, { 企画: 'p', 人: 'c', 団体: 'g' }, 昼), { 収まる: false, 越えた: '団体' });
+  assert.equal((await 一日の枠に収まるか(env, { 企画: 'p', 人: 'd', 団体: 'h' }, 昼)).越えた, '全体');
+  assert.equal(DB.往復(), 9, '1 回の確かめで D1 の往復は 1 回');
+});

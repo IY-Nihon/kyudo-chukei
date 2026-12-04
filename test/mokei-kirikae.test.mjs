@@ -136,6 +136,49 @@ test('つながらないときは、つながらないと返す', async () => {
   assert.strictEqual(結果.つながらない, true);
 });
 
+// ── 12/3 本人 ⑥：500・502・504・つながらないときも次の模型へ。1 回の頼みで送るのは 25 回まで ──
+
+test('500・502・504 も、待たずに次の模型へ移る', async () => {
+  for (const 状態 of [500, 502, 504]) {
+    const 呼 = [];
+    const 待ち = [];
+    const 結果 = await 上流へ送る({
+      ...注文(呼, (模型) => (模型 === 'gemini-3.6-flash' ? 返事(状態) : 返事(200))),
+      待つ: async (ms) => 待ち.push(ms),
+    });
+    assert.strictEqual(結果.返事.status, 200, `${状態}`);
+    assert.strictEqual(結果.使った模型, 'gemini-3.8-flash', `${状態}`);
+    assert.deepStrictEqual(待ち, [], `${状態}：次の模型があるうちは待たない`);
+  }
+});
+
+test('つながらなかった模型は飛ばして、次の模型で答えを返す（最後の模型でもつながらなければ、つながらないと返す）', async () => {
+  const 呼 = [];
+  const 結果 = await 上流へ送る({
+    ...注文(呼, () => 返事(200)),
+    fetch: async (url, init) => {
+      const 模型 = url.match(/models\/([^:]+):/)[1];
+      呼.push({ 模型, 鍵: init.headers.get('x-goog-api-key') });
+      if (模型 === 'gemini-3.6-flash') throw new Error('network');
+      return 返事(200);
+    },
+  });
+  assert.strictEqual(結果.つながらない, undefined);
+  assert.strictEqual(結果.返事.status, 200);
+  assert.deepStrictEqual(
+    呼.map((c) => c.模型),
+    ['gemini-3.6-flash', 'gemini-3.8-flash']
+  );
+});
+
+test('1 回の頼みで上流へ送るのは 25 回まで（鍵 10 × 模型 5 がどれも 429 でも 25 回で止め、最後の返事を返す）', async () => {
+  const 呼 = [];
+  const 結果 = await 上流へ送る(注文(呼, () => 返事(429), 10));
+  assert.strictEqual(呼.length, 25);
+  assert.strictEqual(結果.送った回数, 25);
+  assert.strictEqual(結果.返事.status, 429);
+});
+
 import { 考えない体 } from '../src/index.mjs';
 
 test('切り替え先の写真の読み取りは考える量を 0 に。流し読み・自分で指定した依頼・JSON でない体はそのまま', () => {

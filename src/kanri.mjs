@@ -129,26 +129,50 @@ export function D1の置き場(db) {
       const 行 = await db.prepare('SELECT value FROM kanri WHERE key = ?1').bind(鍵).first();
       return 行 ? JSON.parse(行.value) : null;
     },
-    async 書く(鍵, 値) {
+    async 書く(鍵, 値, 今 = Date.now()) {
       await db
         .prepare(
           'INSERT INTO kanri (key, value, at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = ?2, at = ?3'
         )
-        .bind(鍵, JSON.stringify(値), Date.now())
+        .bind(鍵, JSON.stringify(値), 今)
+        .run();
+    },
+    /** まだ無いときだけ書く（作る の同時呼び出しで上書きしない） */
+    async 無ければ書く(鍵, 値, 今 = Date.now()) {
+      const 結果 = await db
+        .prepare('INSERT INTO kanri (key, value, at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO NOTHING')
+        .bind(鍵, JSON.stringify(値), 今)
+        .run();
+      return ((結果 && 結果.meta && 結果.meta.changes) || 0) > 0;
+    },
+    /** 上限に達した失敗の停止時刻を書く（すでにリセット済み・より新しい更新があれば上書きしない） */
+    async 止めるを書く(鍵, 止める時刻, 今 = Date.now()) {
+      await db
+        .prepare(
+          "UPDATE kanri SET value = json_object('数', 0, '止める', ?2), at = ?3 " +
+            'WHERE key = ?1 AND at <= ?3 ' +
+            "AND COALESCE(json_extract(value, '$.数'), 0) >= ?4 " +
+            "AND COALESCE(json_extract(value, '$.止める'), 0) < ?2"
+        )
+        .bind(鍵, 止める時刻, 今, まちがいの上限)
         .run();
     },
     /**
      * まちがいの数を 1 つ足して、足したあとの {数, 止める} を返す（1 回の書き込み。2026-11-28：読んでから書くと、
      * 同時に試されたときに数え漏れて 5 回で止まらなかった）
      */
-    async 一つ足す(鍵) {
+    async 一つ足す(鍵, 今 = Date.now()) {
       const 行 = await db
         .prepare(
           "INSERT INTO kanri (key, value, at) VALUES (?1, json_object('数', 1, '止める', 0), ?2) " +
-            "ON CONFLICT(key) DO UPDATE SET value = json_set(value, '$.数', COALESCE(json_extract(value, '$.数'), 0) + 1), at = ?2 " +
+            'ON CONFLICT(key) DO UPDATE SET value = CASE ' +
+            "WHEN COALESCE(json_extract(value, '$.止める'), 0) > ?2 THEN value " +
+            "WHEN COALESCE(json_extract(value, '$.止める'), 0) > 0 THEN json_object('数', 1, '止める', 0) " +
+            "WHEN COALESCE(json_extract(value, '$.数'), 0) >= ?3 THEN json_object('数', 0, '止める', ?2 + ?4) " +
+            "ELSE json_object('数', COALESCE(json_extract(value, '$.数'), 0) + 1, '止める', 0) END, at = ?2 " +
             'RETURNING value'
         )
-        .bind(鍵, Date.now())
+        .bind(鍵, 今, まちがいの上限, 止める長さ)
         .first();
       return 行 ? JSON.parse(行.value) : { 数: 1, 止める: 0 };
     },
@@ -270,20 +294,31 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
     // 確かめる前に 1 回ぶんを数えておく（2026-11-28 の点検：同時に何本も試されると、読んでから書く形では数え漏れた）。
     // 上限を超えて数えられた試しは、確かめずに止まっている扱いにする。合えば 0 に戻す
     let 数えた数 = まちがい.数 + 1;
+    let 止める時刻 = まちがい.止める;
     const 確かめる = async (字) => {
       if (止まっている) return '止まっている';
       const 数えた = 置き場.一つ足す
-        ? await 置き場.一つ足す(まちがいの鍵)
+        ? await 置き場.一つ足す(まちがいの鍵, 今)
         : (await 置き場.書く(まちがいの鍵, { 数: まちがい.数 + 1, 止める: 0 }),
           { 数: まちがい.数 + 1, 止める: 0 });
       数えた数 = Number(数えた.数) || 0;
-      if (Number(数えた.止める) > 今 || 数えた数 > まちがいの上限) return '止まっている';
+      if (Number(数えた.止める) > 今) {
+        止める時刻 = Number(数えた.止める);
+        return '止まっている';
+      }
+      if (数えた数 > まちがいの上限) {
+        止める時刻 = 今 + 止める長さ;
+        if (置き場.止めるを書く) await 置き場.止めるを書く(まちがいの鍵, 止める時刻, 今);
+        else await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 止める時刻 }, 今);
+        return '止まっている';
+      }
       if (await 合言葉が合うか(字, 控え)) {
-        await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 0 });
+        await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 0 }, 今);
         return '合う';
       }
       if (数えた数 >= まちがいの上限) {
-        await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 今 + 止める長さ });
+        if (置き場.止めるを書く) await 置き場.止めるを書く(まちがいの鍵, 今 + 止める長さ, 今);
+        else await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 今 + 止める長さ }, 今);
         return '止めた';
       }
       return '違う';
@@ -307,7 +342,13 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
       if (控え) return { 状態: 200, 中身: { 結果: 'もうある' } };
       if (!入り直した直後) return { 状態: 200, 中身: { 結果: '入り直しが要る' } };
       if (!合言葉の形か(体.新しい)) return { 状態: 400, 中身: { error: '合言葉は 6〜64 字にしてください' } };
-      await 置き場.書く(合言葉の鍵, await 合言葉をハッシュに(体.新しい));
+      const ハッシュ = await 合言葉をハッシュに(体.新しい);
+      if (置き場.無ければ書く) {
+        const 書いた = await 置き場.無ければ書く(合言葉の鍵, ハッシュ, 今);
+        if (!書いた) return { 状態: 200, 中身: { 結果: 'もうある' } };
+      } else {
+        await 置き場.書く(合言葉の鍵, ハッシュ, 今);
+      }
       const 期限 = await 印を書く();
       return { 状態: 200, 中身: { 結果: '作った', 期限 } };
     }
@@ -315,7 +356,7 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
     if (操作 === '入る') {
       if (!控え) return { 状態: 200, 中身: { 結果: 'まだ無い' } };
       const 答え = await 確かめる(String(体.合言葉 ?? ''));
-      if (答え === '止まっている') return 止めた答え(Math.max(まちがい.止める, 今 + 60000));
+      if (答え === '止まっている') return 止めた答え(Math.max(止める時刻, 今 + 60000));
       if (答え === '止めた') return 止めた答え(今 + 止める長さ);
       if (答え === '違う') return { 状態: 200, 中身: { 結果: '違う', 残り: まちがいの上限 - 数えた数 } };
       const 期限 = await 印を書く();
@@ -327,12 +368,12 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
     if (!入り直した直後) {
       if (!控え) return { 状態: 200, 中身: { 結果: '入り直しが要る' } };
       const 答え = await 確かめる(String(体.今の ?? ''));
-      if (答え === '止まっている') return 止めた答え(Math.max(まちがい.止める, 今 + 60000));
+      if (答え === '止まっている') return 止めた答え(Math.max(止める時刻, 今 + 60000));
       if (答え === '止めた') return 止めた答え(今 + 止める長さ);
       if (答え === '違う') return { 状態: 200, 中身: { 結果: '違う', 残り: まちがいの上限 - 数えた数 } };
     }
-    await 置き場.書く(合言葉の鍵, await 合言葉をハッシュに(体.新しい));
-    await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 0 });
+    await 置き場.書く(合言葉の鍵, await 合言葉をハッシュに(体.新しい), 今);
+    await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 0 }, 今);
     const 期限 = await 印を書く();
     return { 状態: 200, 中身: { 結果: '変えた', 期限 } };
   } catch {

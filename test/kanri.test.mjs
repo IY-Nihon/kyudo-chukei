@@ -14,6 +14,7 @@ import {
   止める長さ,
   印の長さ,
   回数,
+  D1の置き場,
 } from '../src/kanri.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
 
@@ -284,4 +285,74 @@ test('入る：同時に何本もまちがえても、確かめるのは上限�
   // 止まっているので、正しい合言葉でも入れない
   assert.equal((await 呼ぶ({ 操作: '入る', 合言葉: 'abcdef12' })).状態, 429);
   assert.equal(雲.印.size, 0);
+});
+
+// ── 12/3 の点検：まちがいの数が上限のまま止まり、管理者モードに入れなくなる（D1 を手で直すまで）──
+// 5 回目のまちがいを数えたあと、止める時刻を書く前に処理が止まる（閉じる・切れる）と {数: 5, 止める: 0} が残り、
+// 前は試すたびに数が増えて、確かめる前に「止まっている」を返し続けた。今は数えるときに、上限に達していれば
+// その場で 15 分止め、止めた時刻を過ぎていれば 1 回目から数え直す（D1 の 1 回の書き込みで）
+
+/** node:sqlite の上で D1 の形（prepare → bind → first / run）をまねる */
+async function 本物の置き場(t) {
+  let DatabaseSync;
+  try {
+    ({ DatabaseSync } = await import('node:sqlite'));
+  } catch {
+    t.skip('node:sqlite が使えない Node');
+    return null;
+  }
+  const 帳 = new DatabaseSync(':memory:');
+  t.after(() => 帳.close());
+  帳.exec('CREATE TABLE kanri (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)');
+  const d1 = {
+    prepare(sql) {
+      return {
+        bind(...引数) {
+          const 文 = 帳.prepare(sql);
+          return {
+            first: async () => 文.get(...引数) || null,
+            run: async () => ({ meta: { changes: Number(文.run(...引数).changes) || 0 } }),
+          };
+        },
+      };
+    },
+  };
+  return { 置き場: D1の置き場(d1), 帳 };
+}
+
+test('D1の置き場：1〜5 回は数え、6 回目でその場で止め、止めている間は延ばさず、時刻を過ぎたら 1 回目から', async (t) => {
+  const 用意 = await 本物の置き場(t);
+  if (!用意) return;
+  const { 置き場 } = 用意;
+  const t0 = 1_000_000;
+  for (let i = 1; i <= まちがいの上限; i++) assert.deepEqual(await 置き場.一つ足す('fail:G1', t0), { 数: i, 止める: 0 });
+  const 六 = await 置き場.一つ足す('fail:G1', t0 + 1000);
+  assert.deepEqual(六, { 数: 0, 止める: t0 + 1000 + 止める長さ });
+  assert.deepEqual(await 置き場.一つ足す('fail:G1', t0 + 5000), 六, '止めている間は延ばさない');
+  assert.deepEqual(await 置き場.一つ足す('fail:G1', 六.止める), { 数: 1, 止める: 0 }, '時刻を過ぎたら 1 回目から');
+});
+
+test('D1の置き場：{数: 5, 止める: 0} のまま残っていても、次に試したときに止めて、15 分後には入れる', async (t) => {
+  const 用意 = await 本物の置き場(t);
+  if (!用意) return;
+  const { 置き場, 帳 } = 用意;
+  const t0 = 2_000_000;
+  帳.prepare('INSERT INTO kanri (key, value, at) VALUES (?1, ?2, ?3)').run('fail:G2', JSON.stringify({ 数: まちがいの上限, 止める: 0 }), t0);
+  const 次 = await 置き場.一つ足す('fail:G2', t0 + 10);
+  assert.deepEqual(次, { 数: 0, 止める: t0 + 10 + 止める長さ });
+  assert.deepEqual(await 置き場.一つ足す('fail:G2', t0 + 10 + 止める長さ), { 数: 1, 止める: 0 });
+});
+
+test('D1の置き場：止めるを書くは、ほかで 0 に戻したあと（合言葉が合った）なら上書きしない。無ければ書くは 1 回だけ', async (t) => {
+  const 用意 = await 本物の置き場(t);
+  if (!用意) return;
+  const { 置き場 } = 用意;
+  const t0 = 3_000_000;
+  for (let i = 1; i <= まちがいの上限; i++) await 置き場.一つ足す('fail:G3', t0);
+  await 置き場.書く('fail:G3', { 数: 0, 止める: 0 }, t0 + 1); // 合った
+  await 置き場.止めるを書く('fail:G3', t0 + 止める長さ, t0);
+  assert.deepEqual(await 置き場.読む('fail:G3'), { 数: 0, 止める: 0 });
+  assert.equal(await 置き場.無ければ書く('hash:G3', 'a', t0), true);
+  assert.equal(await 置き場.無ければ書く('hash:G3', 'b', t0), false);
+  assert.equal(await 置き場.読む('hash:G3'), 'a');
 });

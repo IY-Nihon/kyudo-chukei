@@ -43,5 +43,10 @@ test('通った返事・体がおかしい 400・404 は送り直さない', asy
   assert.strictEqual(await 送り直す訳(返事(200)), null);
   assert.strictEqual(await 送り直す訳(返事(400, '{"error":{"message":"Invalid JSON payload"}}')), null);
   assert.strictEqual(await 送り直す訳(返事(404)), null);
-  assert.strictEqual(await 送り直す訳(返事(500)), null);
+});
+
+test('500・502・504（上流の一時の不調）も混みと同じに扱う（12/3 本人 ⑥。前は 503 だけ）', async () => {
+  for (const 状態 of [500, 502, 504]) assert.strictEqual(await 送り直す訳(返事(状態)), '混み', `${状態}`);
+  // 501（できない）などは送り直さない
+  assert.strictEqual(await 送り直す訳(返事(501)), null);
 });

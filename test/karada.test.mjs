@@ -8,7 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert';
-import { 中継しない体か } from '../src/index.mjs';
+import { 中継しない体か, 体の骨 } from '../src/index.mjs';
 
 const 字 = (体) => JSON.stringify(体);
 
@@ -72,8 +72,51 @@ test('cachedContent は断る', () => {
   assert.ok(中継しない体か(字({ cached_content: 'cachedContents/abc', contents: [] })));
 });
 
-test('字にしていない体・読めない体は見ない（Gemini が断る）', () => {
+test('体の無いもの・見張る項目の無いものは見ない', () => {
   assert.strictEqual(中継しない体か(null), null);
-  assert.strictEqual(中継しない体か('{"tools":[{"googleSearch"'), null);
   assert.strictEqual(中継しない体か('{"contents":[]}'), null);
+});
+
+// ── 12/3 の点検で見つけた素通り（空白・字の逃がし・読めない体・4MB を超える体）──
+
+test('名と : の間に空白があっても見る（"tools" :）', () => {
+  assert.ok(中継しない体か('{"contents":[],"tools" : [{"googleSearch":{}}]}'), '空白入りの tools が通った');
+  assert.ok(中継しない体か('{"contents":[],"cachedContent"\n:"cachedContents/abc"}'), '改行入りの cachedContent が通った');
+  // アプリの道具（functionDeclarations）は空白があっても通す
+  assert.strictEqual(中継しない体か('{"contents":[],"tools" : [{"functionDeclarations":[]}]}'), null);
+});
+
+test('字を逃がして書いた名も見る（"\\u0074ools"）', () => {
+  assert.ok(中継しない体か('{"contents":[],"\\u0074ools":[{"googleSearch":{}}]}'), '逃がした tools が通った');
+  assert.ok(中継しない体か('{"\\u0063achedContent":"cachedContents/abc","contents":[]}'), '逃がした cachedContent が通った');
+  // 文の中に逃がした字があるだけの、アプリの体は通す（読み解いて確かめる）
+  assert.strictEqual(中継しない体か(字({ contents: [{ role: 'user', parts: [{ text: 'a\u0001b' }] }] })), null);
+});
+
+test('見張る項目があるのに読み解けない体は断る（読み方の緩い上流で通らないように）', () => {
+  assert.ok(中継しない体か('{"tools":[{"googleSearch"'));
+  assert.ok(中継しない体か('{"contents":[],"\\u0074ools":[{"googleSearch":{}}],}'));
+});
+
+test('体の骨：写真を抜いた字で見るので、4MB を超える写真の体でも道具を見つける', () => {
+  const 大きい写真 = 'A'.repeat(5 * 1024 * 1024);
+  const 体 = new TextEncoder().encode(
+    字({
+      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: 大きい写真 } }] }],
+      tools: [{ googleSearch: {} }],
+    })
+  );
+  const 骨 = 体の骨(体, 4 * 1024 * 1024);
+  assert.strictEqual(骨.大きすぎ, undefined);
+  assert.ok(骨.抜いた);
+  assert.ok(骨.字.length < 1000, `骨が大きい（${骨.字.length}）`);
+  assert.ok(中継しない体か(骨.字), '4MB を超える写真の体の道具が通った');
+});
+
+test('体の骨：写真を抜いても字が上限を超える体は、字にせず「大きすぎ」と返す', () => {
+  const 長い字 = 'あ'.repeat(2 * 1024 * 1024); // 6MB（UTF-8 で 1 字 3 バイト）
+  const 体 = new TextEncoder().encode(字({ contents: [{ role: 'user', parts: [{ text: 長い字 }] }] }));
+  assert.deepStrictEqual(体の骨(体, 4 * 1024 * 1024), { 字: null, 抜いた: false, 大きすぎ: true });
+  // 上限を渡さなければ、これまでどおり全部を字にする（中継の外の使い道）
+  assert.strictEqual(体の骨(体).字.length, 字({ contents: [{ role: 'user', parts: [{ text: 長い字 }] }] }).length);
 });

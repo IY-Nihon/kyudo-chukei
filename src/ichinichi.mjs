@@ -63,11 +63,27 @@ export async function 一日の枠に収まるか(env, 誰, 今 = Date.now()) {
   if (上限.全体 > 0) 数える.push({ 種: '全体', 鍵: `${日}|全体` });
   if (!数える.length) return 通す;
   try {
-    const 文 = env.KAIZEN_DB.prepare(
-      'INSERT INTO ichinichi (key, day, n) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET n = n + 1 RETURNING n'
-    );
+    // 人 → 団体 → 全体の順に数え、手前の枠を越えていたら後ろの枠は数えない（12/3 の点検：前は 3 つを毎回まとめて
+    // 数えていたので、自分の上限を越えた人が押し続けると、断られているのに団体・全体の枠が減った）。
+    // D1 の往復は 1 回のまま：batch は順に 1 つの取引として走り、後ろの文は前の文が足した数を見る。
+    // 後ろの文は「手前の数がどれも上限以内なら」だけ足す（足さないときは行を返さない）
     const 印たち = await Promise.all(数える.map((項) => 印にする(項.鍵)));
-    const 結果 = await env.KAIZEN_DB.batch(印たち.map((印) => 文.bind(印, 日)));
+    const 文たち = 数える.map((_, i) => {
+      if (i === 0)
+        return env.KAIZEN_DB.prepare(
+          'INSERT INTO ichinichi (key, day, n) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET n = n + 1 RETURNING n'
+        ).bind(印たち[0], 日);
+      const 条件 = 数える
+        .slice(0, i)
+        .map((__, j) => `COALESCE((SELECT n FROM ichinichi WHERE key = ?${3 + j * 2}), 0) <= ?${4 + j * 2}`)
+        .join(' AND ');
+      const 手前 = 数える.slice(0, i).flatMap((項, j) => [印たち[j], 上限[項.種]]);
+      return env.KAIZEN_DB.prepare(
+        `INSERT INTO ichinichi (key, day, n) SELECT ?1, ?2, 1 WHERE ${条件} ` +
+          `ON CONFLICT(key) DO UPDATE SET n = n + 1 WHERE ${条件} RETURNING n`
+      ).bind(印たち[i], 日, ...手前);
+    });
+    const 結果 = await env.KAIZEN_DB.batch(文たち);
     for (let i = 0; i < 数える.length; i++) {
       const 行 = 結果[i] && 結果[i].results && 結果[i].results[0];
       if (行 && Number(行.n) > 上限[数える[i].種]) return { 収まる: false, 越えた: 数える[i].種 };
