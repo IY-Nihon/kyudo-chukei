@@ -32,10 +32,11 @@ ALLOWED_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-
 # 2026-11-28 本人「2 番目に足す」：写真の読み取りは 3.6→4-hydrogen→3.5→3.8→3.7。記録表の写真 19 枚で hydrogen の形の読み取りは 3.6 と同じかそれ以上
 #   （板の数・人数の読み違いが少ない）。ただし遅い（中央 16 秒・最長 73 秒）。考える量 0 を付けても考える（受けない）
 # どちらも、直近 7 日に答えた模型を先頭に回し、この 6 時間に打ち切った模型は後ろへ回す（src/index.mjs の 並べる。前は 30 分だけ覚えていた）
-# 2026-12-05：3.5・3.7 を外した。10/8 から Google が 3.5 を 3.6 に・3.7 を 3.8 に回して答えさせていて（modelVersion で 12/4・12/5 に確かめた）、
-#   並びが実際は 3.6→hydrogen→3.6→3.8→3.8 になり、断られた模型にもう一度頼んで待っていた
-MODEL_CHAIN = "gemini-3.6-flash,gemini-4-hydrogen,gemini-3.8-flash"
-MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.8-flash"
+# 2026-12-05：3.5 は Google が 3.6 に回して答え、1 日の回数も 3.6 と同じ枠（429 の quota の model が 3.6）。3.7 も 3.8 に回る。
+#   つまり並びの「3.5」は「3.6 をもう一度」、「3.7」は「3.8 をもう一度」。外す案を比べた（12/5）：回数切れの日は 429 が 3 回増えるだけで速さの差は無く、
+#   3.6 を打ち切ったあとの 2 回目が本番の 30 日で 14 回答えていたので残す。Google が回すのをやめたら、そのまま本物の 3.5・3.7 になる
+MODEL_CHAIN = "gemini-3.6-flash,gemini-4-hydrogen,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
+MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
 # App Check の印（X-Firebase-AppCheck）の扱い。log … 確かめて数えるだけ（呼んだ記録の appcheck）。enforce … 無い・正しくないものを断る。
 # 中継の記録で印の無い呼び出しが減ってから enforce にする（README の「App Check」）
 # 2026-11-13 enforce にした：11/8 から数えて、ふつうの利用 15 回は全部 ok、印なしは 11/12 夜の攻撃の試しの 6 回だけだった（本人「やって」）
@@ -129,10 +130,8 @@ workers_dev = true
 FIREBASE_PROJECT_IDS = "kyudoscoremanager-stg"
 ALLOWED_ORIGINS = "https://kyudoscoremanager-stg.web.app,https://kyudoscoremanager-stg.firebaseapp.com,http://localhost:8090,http://localhost:8091,http://127.0.0.1:8090,http://127.0.0.1:8091,http://localhost:8081"
 ALLOWED_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite,gemini-1.5-flash,gemini-4-hydrogen"
-# 2026-12-05：3.5・3.7 を外した。10/8 から Google が 3.5 を 3.6 に・3.7 を 3.8 に回して答えさせていて（modelVersion で 12/4・12/5 に確かめた）、
-#   並びが実際は 3.6→hydrogen→3.6→3.8→3.8 になり、断られた模型にもう一度頼んで待っていた
-MODEL_CHAIN = "gemini-3.6-flash,gemini-4-hydrogen,gemini-3.8-flash"
-MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.8-flash"
+MODEL_CHAIN = "gemini-3.6-flash,gemini-4-hydrogen,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
+MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
 APPCHECK_MODE = "enforce"
 # 検証環境の束には App Check の鍵を入れていない
 APPCHECK_SKIP_PROJECTS = "kyudoscoremanager-stg"
