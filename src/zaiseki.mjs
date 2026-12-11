@@ -6,7 +6,7 @@
  *   ・在籍の項目（enrollment）が「在籍」「卒業」「退部」ならそれが正
  *   ・無い・知らない値なら、前の形の卒業生の印（isAlumni・graduationYear が空でない）があれば卒業、無ければ在籍
  *   ・大学で学年 5 を卒業とした前の形は見ない（決まりでも見ない。11/26 に本番で 0 人）
- * 使うところ：ログイン（src/kojin.mjs）・自分の記録（src/jibun.mjs）。管理者モードの入り口（src/kanri.mjs）と
+ * 使うところ：ログイン（src/kojin.mjs）・自分の記録（src/jibun.mjs）・ライブの期限（src/enchou.mjs）・前の証を消す（src/akashi.mjs）。管理者モードの入り口（src/kanri.mjs）と
  * 中継の本体（通してよい人か）は、その人の証で読むので決まりが止める。
  */
 
