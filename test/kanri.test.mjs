@@ -88,6 +88,7 @@ function 偽の雲() {
           }))
       );
     }
+    if (!頼み.method) return 印.has(道) ? 返す({ fields: 印.get(道) }) : 返す({}, 404);
     if (頼み.method === 'PATCH') {
       印.set(道, JSON.parse(頼み.body).fields);
       return new Response('{}', { status: 200 });
@@ -216,13 +217,19 @@ test('変える：今の合言葉が合うか、入り直した直後なら変�
   assert.equal(雲.印.size, 0);
 });
 
-test('2 台（2026-12-11 本人「何台でも」）：同じ口座でもログインの時刻ごとに印を置き、出ると自分の分だけ消える。前の置き場と切れた印は片付ける', async () => {
+test('2 台（2026-12-11 本人「何台でも」）：同じ口座でもログインの時刻ごとに印を置き、出ると自分の分だけ消える。切れた印は片付け、前の置き場はほかの端末の分を残す', async () => {
   const { 呼ぶ, 雲, 今 } = await 用意();
   await 呼ぶ({ 操作: '作る', 新しい: 'abcdef12' });
   const 一台目 = Math.floor(今 / 1000) - 60;
   const 二台目 = { 本人: { auth_time: 一台目 - 1800 } };
   // 前の形の印（12/11 まで）と、切れた印
-  雲.印.set('/admin_sessions/G1_u1', { uid: { stringValue: 'u1' } });
+  // 配る前に三台目（ログインの時刻 7）が入った印。まだ切れていない
+  const 前の印 = () => ({
+    uid: { stringValue: 'u1' },
+    authTime: { integerValue: '7' },
+    expiresAt: { timestampValue: new Date(今 + 3600000).toISOString() },
+  });
+  雲.印.set('/admin_sessions/G1_u1', 前の印());
   雲.印.set(印の道(1), {
     uid: { stringValue: 'u1' },
     expiresAt: { timestampValue: new Date(今 - 1000).toISOString() },
@@ -234,12 +241,16 @@ test('2 台（2026-12-11 本人「何台でも」）：同じ口座でもログ�
   assert.equal((await 呼ぶ({ 操作: '入る', 合言葉: 'abcdef12' }, 二台目)).中身.結果, '入れた');
   assert.ok(雲.印.has(印の道(一台目)), '一台目の印が残っていない');
   assert.ok(雲.印.has(印の道(一台目 - 1800)), '二台目の印が無い');
-  assert.ok(!雲.印.has('/admin_sessions/G1_u1'), '前の置き場が残っている');
+  assert.ok(雲.印.has('/admin_sessions/G1_u1'), '前の置き場（配る前に入ったほかの端末の印）を消した');
   assert.ok(!雲.印.has(印の道(1)), '切れた印が残っている');
   assert.ok(雲.印.has(印の道(1, 'u2')), 'ほかの口座の印まで消した');
   await 呼ぶ({ 操作: '出る' }, 二台目);
   assert.ok(雲.印.has(印の道(一台目)), '出たら一台目の印まで消えた');
   assert.ok(!雲.印.has(印の道(一台目 - 1800)));
+  assert.ok(雲.印.has('/admin_sessions/G1_u1'), '出たらほかの端末の前の置き場の印まで消えた');
+  // 前の置き場の印を書いた端末（ログインの時刻が同じ）が出ると消える
+  await 呼ぶ({ 操作: '出る' }, { 本人: { auth_time: 7 } });
+  assert.ok(!雲.印.has('/admin_sessions/G1_u1'), '自分の前の置き場の印が残った');
 });
 
 /** REST の役の文書の欄 */
