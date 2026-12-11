@@ -7,7 +7,7 @@ import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる } from '../src/kagi.mjs';
-import { 上流へ送る, 枠切れを忘れる } from '../src/index.mjs';
+import { 上流へ送る, 枠切れを忘れる } from '../src/hontai.mjs';
 
 const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 

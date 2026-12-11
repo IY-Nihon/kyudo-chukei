@@ -21,7 +21,7 @@ import worker, {
   見回りの間,
   上流へ送る,
   候補の模型たち,
-} from '../src/index.mjs';
+} from '../src/hontai.mjs';
 
 const 流 = (m) => `/v1beta/models/${m}:streamGenerateContent`;
 const 連鎖 = 'gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash,gemini-4-hydrogen';

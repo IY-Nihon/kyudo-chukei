@@ -8,7 +8,7 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 - アプリ側の出入口: `kyudoscoremanager_app/src/geminiChukei.js`
 - 受ける道: `GET /v1beta/models`、`POST /v1beta/models/{model}:generateContent`（`streamGenerateContent?alt=sse` も）。
   ほかに `/hozon`（改善のための保存）・`/kojin`（部員のログイン）・`/kanri`（管理者の合言葉）・`/jibun`（部員（自分）の記録）・
-  `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/health`。道ごとの説明は `src/index.mjs` の頭
+  `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/health`。道ごとの説明は `src/hontai.mjs` の頭（`src/index.mjs` は入口だけ）
 - 守り: 出どころ（CORS）・証の署名と企画（本番／検証）・通してよい人か（団体の持ち主か所属の証のある部員）・模型の許可一覧・
   人ごとに 40 回/分・全員で 300 回/分・1 日に人ごと 300 回・団体ごと 1,000 回（`DAILY_PERSON`・`DAILY_GROUP`。`src/ichinichi.mjs`）・
   App Check の印（`APPCHECK_MODE`。2026-11-13 から本番で強制）・アプリが使わない道具と cachedContent は断る
@@ -171,10 +171,10 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT kind, used, coun
 
 名前の入った中身なので、倉庫や他の AI には入れない。消してほしいと言われたら `uid` か `group_id` で探して消す。
 手元で試すときは `npx wrangler d1 migrations apply kyudo-kaizen --local` と `npx wrangler dev --local` を使っていた
-（2026-09-26 に文字の記録・写真・無い記録への写真 404・証なし 401 を確かめた）。**2026-12-11 の時点では `wrangler dev` は起動しない**：
-`src/index.mjs` が数の値（`チャットの考える量` など）を export しており、手元の workerd がそれを入口と見て
-「Incorrect type for map entry」で止まる（`wrangler deploy` と本番は動いている）。手元で動かすには、検査のために export している値を
-別のファイルへ移す必要がある。
+（2026-09-26 に文字の記録・写真・無い記録への写真 404・証なし 401 を確かめた）。
+前は `src/index.mjs` が数の値（`チャットの考える量` など）を export していて、手元の workerd がそれを入口と見て
+「Incorrect type for map entry」で止まった。2026-12-11 に中身を `src/hontai.mjs` へ移し、`src/index.mjs` は既定の入口だけを
+出す形にして起動するようになった（`/health` が答え、各道は証が無ければ 401）。検査は `src/hontai.mjs` から読む。
 
 ## ライセンス
 

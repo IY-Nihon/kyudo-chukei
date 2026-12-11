@@ -9,7 +9,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 道具の返事のroleを直す } from '../src/index.mjs';
+import { 道具の返事のroleを直す } from '../src/hontai.mjs';
 
 test('contents[].role の "function" だけを "user" にする', () => {
   const 体 = {

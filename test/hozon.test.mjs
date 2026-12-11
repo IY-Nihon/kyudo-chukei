@@ -191,7 +191,7 @@ test('置く企画（既定は本番）でない証で来たものは、受け�
 });
 
 test('保存の回数は Gemini の中継とは別に数える（保存で Gemini の枠を減らさない）', async () => {
-  const { 回数に収まるか } = await import('../src/index.mjs');
+  const { 回数に収まるか } = await import('../src/hontai.mjs');
   const 数え = (通す) => ({
     呼ばれた: 0,
     async limit() {
@@ -210,7 +210,7 @@ test('保存の回数は Gemini の中継とは別に数える（保存で Gemin
 });
 
 test('改善のための保存：大きすぎる体は、証を確かめる前・体を読む前に Content-Length で断る（413）', async () => {
-  const { default: 中継 } = await import('../src/index.mjs');
+  const { default: 中継 } = await import('../src/hontai.mjs');
   let 読んだ = false;
   const 依頼 = new Request('https://chukei.example/hozon', {
     method: 'POST',

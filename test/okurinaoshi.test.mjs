@@ -9,7 +9,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 送り直す訳, 混みの待ち } from '../src/index.mjs';
+import { 送り直す訳, 混みの待ち } from '../src/hontai.mjs';
 
 const 返事 = (status, 文 = '') => ({ status, clone: () => ({ text: async () => 文 }) });
 

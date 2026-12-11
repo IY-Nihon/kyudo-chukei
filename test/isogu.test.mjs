@@ -12,7 +12,7 @@ import {
   チャットの考える量,
   呼んだ記録を残す,
   上流へ送る,
-} from '../src/index.mjs';
+} from '../src/hontai.mjs';
 
 const 文に = (体) => new TextDecoder().decode(体);
 const 体に = (o) => new TextEncoder().encode(JSON.stringify(o));

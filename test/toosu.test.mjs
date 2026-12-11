@@ -1,5 +1,5 @@
 /**
- * 中継を通してよい人か（src/index.mjs の 通してよい人か）。2026-11-03。
+ * 中継を通してよい人か（src/hontai.mjs の 通してよい人か）。2026-11-03。
  * 確認の済んだ団体の持ち主か、所属の証のある部員だけ。決まりの判断は Firestore に任せ、読めるかで決める。
  *
  *   node --test test/
@@ -7,7 +7,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 通してよい人か, 通してよい人かと団体, 通す控えを忘れる, 届かないときの延長 } from '../src/index.mjs';
+import { 通してよい人か, 通してよい人かと団体, 通す控えを忘れる, 届かないときの延長 } from '../src/hontai.mjs';
 
 const 返事 = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 let 番 = 0;

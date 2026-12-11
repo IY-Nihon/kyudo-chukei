@@ -10,7 +10,7 @@
 import './helpers/quietStdout.cjs';
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert';
-import { 候補の模型たち, 上流へ送る, 枠切れを忘れる } from '../src/index.mjs';
+import { 候補の模型たち, 上流へ送る, 枠切れを忘れる } from '../src/hontai.mjs';
 
 beforeEach(() => 枠切れを忘れる());
 
@@ -180,7 +180,7 @@ test('1 回の頼みで上流へ送るのは 25 回まで（鍵 10 × 模型 5 �
   assert.strictEqual(結果.返事.status, 429);
 });
 
-import { 考えない体 } from '../src/index.mjs';
+import { 考えない体 } from '../src/hontai.mjs';
 
 test('切り替え先の写真の読み取りは考える量を 0 に。流し読み・自分で指定した依頼・JSON でない体はそのまま', () => {
   const 道 = '/v1beta/models/gemini-3.5-flash:generateContent';
@@ -241,7 +241,7 @@ test('先頭以外の模型に送るときだけ、体を考えない形に直�
   assert.ok(体たち[1].includes('"thinkingBudget":0'), '切り替え先には考えない体');
 });
 
-import { 流れの先頭を見る, 送り直す訳 } from '../src/index.mjs';
+import { 流れの先頭を見る, 送り直す訳 } from '../src/hontai.mjs';
 
 const 流しの道 = '/v1beta/models/gemini-3.6-flash:streamGenerateContent';
 const 流れ = (...塊) =>
@@ -311,7 +311,7 @@ test('流し読みで 200 の中身が 503 なら、次の模型へ切り替え�
   assert.strictEqual(結果.返事.status, 200);
 });
 
-import { 見出しを整える } from '../src/index.mjs';
+import { 見出しを整える } from '../src/hontai.mjs';
 
 test('読み直した流れの見出しから、圧縮・長さ・転送の指定を外す（付けたままだとブラウザが受け取れない）', async () => {
   const 頭 = 見出しを整える(
@@ -413,7 +413,7 @@ import {
   答えた模型を忘れる,
   答えた模型を控える,
   答えた模型の控えの長さ,
-} from '../src/index.mjs';
+} from '../src/hontai.mjs';
 
 /** chukei_calls を 1 つの配列で持つ偽の D1（prepare → bind → first だけ） */
 const 偽のD1 = (行たち, 落ちる = false) => ({
@@ -520,7 +520,7 @@ test('先頭に回した模型が頼んだ模型でなければ、その模型�
 });
 
 test('体の骨（11/28）：写真の base64 を抜いた字で見る。考えない体はバイトのまま差し込み、写真は 1 字も変えない', async () => {
-  const { 体の骨 } = await import('../src/index.mjs');
+  const { 体の骨 } = await import('../src/hontai.mjs');
   const 写真 = 'QUJD'.repeat(300_000);
   const 元の字 = JSON.stringify({
     contents: [

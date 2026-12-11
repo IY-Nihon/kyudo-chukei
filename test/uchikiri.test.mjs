@@ -8,7 +8,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 上流へ送る } from '../src/index.mjs';
+import { 上流へ送る } from '../src/hontai.mjs';
 
 const 生成 = (m) => `/v1beta/models/${m}:generateContent`;
 // signal で止められるまで答えない上流
@@ -138,7 +138,7 @@ test('締め切りが近いと、次の模型があっても待ちを縮め、�
 });
 
 test('打ち切った模型は、しばらく後ろへ回す（次の頼みでは最初から次の模型へ）', async () => {
-  const { 枠切れを忘れる } = await import('../src/index.mjs');
+  const { 枠切れを忘れる } = await import('../src/hontai.mjs');
   枠切れを忘れる();
   const 送った = [];
   const 注文 = () => ({

@@ -13,7 +13,7 @@
  *
  * ■ App Check
  *   その人の証で Firestore を読むときは、端末の App Check の印（X-Firebase-AppCheck）を添える。本番は Firestore で
- *   App Check を強いているので、印の無い読みは断られ、持ち主も「持ち主でない」になる（11/19 の見直しで気づいた。index.mjs の
+ *   App Check を強いているので、印の無い読みは断られ、持ち主も「持ち主でない」になる（11/19 の見直しで気づいた。hontai.mjs の
  *   通してよい人か と同じ。11/13）
  *
  * ■ 合言葉の置き場
