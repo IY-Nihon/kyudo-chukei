@@ -6,22 +6,30 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 
 - 配り先: https://kyudo-gemini-chukei.kyudo-chukei.workers.dev
 - アプリ側の出入口: `kyudoscoremanager_app/src/geminiChukei.js`
-- 受ける道: `GET /v1beta/models`、`POST /v1beta/models/{model}:generateContent`（`streamGenerateContent?alt=sse` も）
+- 受ける道: `GET /v1beta/models`、`POST /v1beta/models/{model}:generateContent`（`streamGenerateContent?alt=sse` も）。
+  ほかに `/hozon`（改善のための保存）・`/kojin`（部員のログイン）・`/kanri`（管理者の合言葉）・`/jibun`（部員（自分）の記録）・
+  `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/health`。道ごとの説明は `src/index.mjs` の頭
 - 守り: 出どころ（CORS）・証の署名と企画（本番／検証）・通してよい人か（団体の持ち主か所属の証のある部員）・模型の許可一覧・
-  人ごとに 40 回/分・全員で 300 回/分・App Check の印（`APPCHECK_MODE`）
+  人ごとに 40 回/分・全員で 300 回/分・1 日に人ごと 300 回・団体ごと 1,000 回（`DAILY_PERSON`・`DAILY_GROUP`。`src/ichinichi.mjs`）・
+  App Check の印（`APPCHECK_MODE`。2026-11-13 から本番で強制）・アプリが使わない道具と cachedContent は断る
 - 鍵は何個でも持てる: `GEMINI_API_KEY`（1つ）＋ `GEMINI_API_KEYS`（`,` 区切り）。呼ぶたびに次の鍵から
   始め（回し持ち）、429／403／無効な鍵なら次の鍵で同じ体を送り直す。どの鍵で答えたかは
   `npx wrangler tail` の「鍵 3/7 200」で見る（返事や `/health` には載せない。載せると鍵の数と
   回し方が外から読め、上限まで使い切るのに何回要るかの見当を与える。2026-09-19 に外した）
 - 模型は順に切り替える（`wrangler.toml` の `MODEL_CHAIN`＝写真の読み取りなど、`MODEL_CHAIN_STREAM`＝AI チャット）。
-  - 503（模型が混んでいる）は鍵のせいではないので、次の模型があれば待たずに移る。最後の模型だけ 2・4・8 秒待って
-    3 回まで送り直す。それでもだめなら 503 をそのまま返し、アプリが「混み合っています」と出す
+  - 503（模型が混んでいる）と 500・502・504（上流の一時の不調。2026-12-04 から）は鍵のせいではないので、次の模型があれば
+    待たずに移る。最後の模型だけ 2・4・8 秒待って 3 回まで送り直す。それでもだめなら 503 をそのまま返し、アプリが「混み合っています」と出す
+  - 1 回の頼みで上流へ送るのは 25 回まで（`送る上限`。2026-12-04）
   - どの鍵も 429、または 404 なら次の模型へ。429 で使い切った模型は 5 分飛ばす（最後の模型は飛ばさない）
   - 答えの頭が来ない模型は打ち切って次へ（流し読み 15 秒・生成 45 秒。流し読みは 2026-10-19 に 25 秒から縮めた）。
-    全体は 95 秒に収め（Cloudflare は 100 秒で切る）、最後の模型は残りを全部待つ（2026-10-15）。
-    打ち切った模型は 3 分のあいだ後ろへ回す（最後の模型は回さない。ただしこの控えは Worker の実体ごとにしか効かない）
-  - 直近 30 分に答えた模型があれば、それを連鎖の先頭に回す（`chukei_calls` から読む。実体をまたいで効く。
-    2026-10-25：3.8・3.7 が答えなくなり、チャットが毎回 15 秒ずつ 2 回打ち切ってから 3.6 に回っていた）
+    次の模型へ移るのは 95 秒まで。最後の模型も 1 回の呼び出しを 95 秒で打ち切り、「締め切り」の 503 を返す
+    （Cloudflare は 1 回の呼び出しで 100 秒たっても答えの頭が来ないと 524 で切る。2026-11-20）
+  - 打ち切った模型は D1 の `mokei_osoi` に書き、6 時間は連鎖の後ろへ回す（打ち切ったあとに答えていれば戻す。どの実体からも読む。
+    2026-11-20。前は実体ごとに 3 分だけ）
+  - 直近に答えた模型を連鎖の先頭に回す（`chukei_calls` から読む。AI チャットは 7 日・写真の読み取りは 30 分のあいだ覚える。
+    2026-11-20 に 30 分 → AI チャットだけ 7 日。2026-10-25：3.8・3.7 が答えなくなり、チャットが毎回 15 秒ずつ 2 回打ち切ってから 3.6 に回っていた）
+  - 本番だけ 1 時間ごとに見回る（毎時 7 分の cron）：直近 1 時間に AI チャットが答えていなければ、いま先頭に来る模型へ短い問いを
+    1 回送り、答えなければ打ち切った模型として書く（使う人の最初の 1 問で、答えない模型を待たせない。2026-11-20）
   - 切り替え先の模型（頼まれた模型でないもの）には考える量 0 を差す（`考えない体`）。AI チャットは 3.8 だけ考える量 1024（`チャットの考えを絞る`）
   - tail には「鍵 3/7 gemini-3.8-flash 200 混み1 1234ms 送った2 打ち切り1」
 - 呼ぶたびに D1 の `chukei_calls` に 1 行残す（企画・種類・頼んだ模型・使った模型・状態・答えの頭までの ms・
@@ -75,9 +83,10 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT result, count(*) FROM kojin_tries WHERE project NOT LIKE '%-stg' GROUP BY result"
 ```
 
-## App Check（あとで強制する）
+## App Check（2026-11-13 から本番で強制）
 
-印の無い・正しくない呼び出しの数は次で見る。`none` と `bad` が十分に減ってから `APPCHECK_MODE = "enforce"` にして配る:
+`wrangler.toml` の `APPCHECK_MODE = "enforce"`（本番・検証とも。検証は `APPCHECK_SKIP_PROJECTS` で検証環境の企画を外している）。
+印の無い・正しくない呼び出しの数は次で見る（強制の前は、これが十分に減るのを待った）:
 ```bash
 npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT appcheck, count(*) FROM chukei_calls WHERE project NOT LIKE '%-stg' AND at > (strftime('%s','now') - 7*86400) * 1000 GROUP BY appcheck"
 ```
@@ -90,7 +99,7 @@ npx wrangler deploy                      # 配る
 npx wrangler secret put GEMINI_API_KEY   # 鍵を置く／替える（一度だけ。束には入れない）
 npx wrangler secret put GEMINI_API_KEYS  # 追加の鍵（, 区切り）。ファイルから流すなら  … | npx wrangler secret put GEMINI_API_KEYS
 npx wrangler tail                        # 動いている様子を見る
-node --test test/*.mjs                   # 手元の検査（role の直し方・送り直す訳・改善のための保存）
+node --test test/*.mjs                   # 手元の検査（模型の切り替え・送り直す訳・通してよいか・各道。src の関数を直に呼ぶ）
 ```
 
 鍵を替えるときは Google AI Studio で新しい鍵を作り、`secret put` で置き換えてから古い鍵を消す。
@@ -109,7 +118,7 @@ npx wrangler secret put FIREBASE_SA_KEYS --env stg < 検証環境の鍵.json  # 
 npx wrangler d1 migrations apply kyudo-kaizen-stg --env stg --remote # D1 の形（本番の D1 に足したら、こちらにも）
 ```
 
-本番の中継（`[vars]`）から検証環境の企画と localhost を外すのは、アプリの次の配信の日（検証環境の束がこちらを呼ぶように替えてから）。
+本番の中継（`[vars]`）からは、検証環境の企画と localhost を外してある（2026-11-28。検証環境の束がこちらを呼ぶように替えたあと）。
 
 ## 通し検査（検証環境の団体の証で）
 
@@ -155,12 +164,17 @@ npx wrangler kv key get --binding KAIZEN_PHOTOS --remote "photo/{id}/0" > 写真
 npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT kind, used, count(*), round(avg(first_ms)), max(first_ms), round(avg(sends),1) FROM chukei_calls WHERE project NOT LIKE '%-stg' GROUP BY kind, used"
 ```
 
-`chukei_calls` は migrations の 0002（表）と 0003（`slow` の列）・0004（`appcheck`・`pre_ms` の列）で作る。列を足す変更は、アプリの中継より先に
+`chukei_calls` は migrations の 0002（表）と 0003（`slow` の列）・0004（`appcheck`・`pre_ms` の列）で作る。ほかの表は
+0004（`toosu`・`kojin_tries`）・0005（`ichinichi`。1 日の数）・0006（`kanri`。管理者の合言葉のまちがい）・0007（`mokei_osoi`。打ち切った模型）・
+0008（`toosu` の `grp` の列）。列を足す変更は、アプリの中継より先に
 `npx wrangler d1 migrations apply kyudo-kaizen --remote` を当ててから `npx wrangler deploy` する。
 
 名前の入った中身なので、倉庫や他の AI には入れない。消してほしいと言われたら `uid` か `group_id` で探して消す。
-手元で試すときは、番号を仮に入れた設定で `npx wrangler d1 migrations apply kyudo-kaizen --local` と
-`npx wrangler dev --local` を使う（2026-09-26 に文字の記録・写真・無い記録への写真 404・証なし 401 を確かめた）。
+手元で試すときは `npx wrangler d1 migrations apply kyudo-kaizen --local` と `npx wrangler dev --local` を使っていた
+（2026-09-26 に文字の記録・写真・無い記録への写真 404・証なし 401 を確かめた）。**2026-12-11 の時点では `wrangler dev` は起動しない**：
+`src/index.mjs` が数の値（`チャットの考える量` など）を export しており、手元の workerd がそれを入口と見て
+「Incorrect type for map entry」で止まる（`wrangler deploy` と本番は動いている）。手元で動かすには、検査のために export している値を
+別のファイルへ移す必要がある。
 
 ## ライセンス
 

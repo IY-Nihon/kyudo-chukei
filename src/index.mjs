@@ -6,21 +6,28 @@
  *   鍵はここ（Worker の secret）だけに置き、アプリは Firebase のログインの証
  *   （ID トークン）を付けて呼ぶ。証が本物で、この団体の企画のものなら通す。
  *
- * ■ 受けるもの（Gemini の REST とまったく同じ道と体）
- *   POST /v1beta/models/{model}:generateContent
- *   POST /v1beta/models/{model}:streamGenerateContent?alt=sse
- *   GET  /v1beta/models
- *   POST /hozon・PUT /hozon/photo/{id}/{番} … アプリの改善のための保存（src/hozon.mjs）
- *   POST /kojin（部員のログイン）・POST /kanri（管理者の合言葉）・POST /jibun（部員（自分）の記録。src/jibun.mjs）
- *   体はそのまま Gemini へ流す（読み解かない。写真が入っていて大きいので、
- *   Worker の CPU をほとんど使わずに済む）。
+ * ■ 受けるもの
+ *   Gemini の REST と同じ道と体：
+ *     POST /v1beta/models/{model}:generateContent
+ *     POST /v1beta/models/{model}:streamGenerateContent?alt=sse
+ *     GET  /v1beta/models
+ *   体は写真の base64 を抜いた骨（体の骨）だけ字にして見て、そのまま Gemini へ流す（写真は大きく、無料枠の CPU を食う）。
+ *   ほかの道：
+ *     GET  / ・/health … 生きているか（鍵の数は出さない）
+ *     POST /hozon・PUT /hozon/photo/{id}/{番} … アプリの改善のための保存（src/hozon.mjs）
+ *     POST /kojin … 部員のログイン（src/kojin.mjs）    POST /kanri … 管理者の合言葉（src/kanri.mjs）
+ *     POST /jibun … 部員（自分）の記録（src/jibun.mjs） POST /enchou … ライブのリンクの期限（src/enchou.mjs）
+ *     POST /akashi … 前の個人ID の所属の証を消す（src/akashi.mjs）
  *
- * ■ 確かめること
+ * ■ 確かめること（Gemini の道）
  *   1. 出どころ（Origin）が ALLOWED_ORIGINS にある（ブラウザから呼ぶ前提）
  *   2. Authorization: Bearer <Firebase ID トークン> が本物（Google の公開鍵で署名を検める。
  *      有効期限内、aud が FIREBASE_PROJECT_IDS のどれか、iss がその企画）
  *   3. 模型が ALLOWED_MODELS にある
- *   4. 人（sub）ごとの回数が上限内
+ *   4. 通してよい人か（確認の済んだ団体の持ち主か、所属の証のある部員。通してよい人かと団体）
+ *   5. 回数：人ごと（RATE）・全員（RATE_ALL）・1 日（src/ichinichi.mjs）
+ *   6. App Check の印（APPCHECK_MODE が enforce のとき。wrangler.toml では本番・検証とも enforce）
+ *   7. 体に、アプリが使わない道具や cachedContent が無い（中継しない体か）
  *
  * ■ 鍵
  *   GEMINI_API_KEY（1つ）と GEMINI_API_KEYS（, 区切りで何個でも）を合わせて使う。
@@ -47,6 +54,47 @@ import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, �
 const 公開鍵の場所 =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const 上流 = 'https://generativelanguage.googleapis.com';
+/** 団体ID として受ける形（見出し X-Kyudo-Group・名簿から見つけた団体） */
+const 団体の形 = /^[0-9A-Za-z_-]{1,64}$/;
+
+/**
+ * サービスアカウントで読み書きする道。どれも 人ごとの回数 → App Check の印 → 本体 の順に確かめる。
+ * 通してよい人か（Gemini の道の守り）は見ない。呼べる人かは、それぞれの本体が確かめる。
+ *   印 … 回数を数える鍵の頭（道ごとに別の枠にする）  数え … wrangler.toml の [[ratelimits]] の名
+ */
+const 別の道たち = {
+  // 管理者の合言葉（2026-11-14）。持ち主かは、その人の証で団体の private を読めるかで確かめる。まちがいの数は団体ごとに数える。
+  // 端末の App Check の印も渡す（その人の証で Firestore を読むときに添える。強いていると、無ければ断られる）
+  '/kanri': {
+    印: '管理:',
+    数え: 'RATE_KOJIN',
+    呼びすぎ: '呼びすぎです。1 分ほど待ってからお試しください',
+    する: (request, env, 本人, 証) =>
+      管理者を確かめる(request, env, 本人, 証, { 印: request.headers.get('X-Firebase-AppCheck') || '' }),
+  },
+  // 部員（自分）の記録（2026-11-19 本人）。記録を直接読めない役の個人ログインに、その人の行だけを渡す。
+  // 全部を取るときは続けて呼ぶので、枠は 1 分 120 回
+  '/jibun': {
+    印: '自分:',
+    数え: 'RATE_JIBUN',
+    呼びすぎ: '呼びすぎです。少し待ってからお試しください',
+    する: (request, env, 本人) => 自分の記録を返す(request, env, 本人),
+  },
+  // ライブのリンクの期限を延ばす（2026-11-26）
+  '/enchou': {
+    印: '延長:',
+    数え: 'RATE_KOJIN',
+    呼びすぎ: '呼びすぎです。1 分ほど待ってからお試しください',
+    する: (request, env, 本人) => 期限を延ばす(request, env, 本人),
+  },
+  // 個人ID を替えた人の、前の ID の所属の証を消す（2026-12-06 本人「追い出す」）
+  '/akashi': {
+    印: '証:',
+    数え: 'RATE_KOJIN',
+    呼びすぎ: '呼びすぎです。1 分ほど待ってからお試しください',
+    する: (request, env, 本人) => 古い証を消す(request, env, 本人),
+  },
+};
 
 /** ログインの証の公開鍵（控えに無い番号での取り直しは 1 分に 1 回まで。src/kagi.mjs） */
 const 証の鍵を選ぶ = 鍵の置き場を作る(公開鍵の場所);
@@ -147,8 +195,9 @@ export default {
       );
     }
 
-    // App Check の印（アプリが X-Firebase-AppCheck に付ける）。APPCHECK_MODE が enforce なら、無い・正しくないものを断る。
-    // 既定（log）は数えるだけ（呼んだ記録の appcheck）。ほかの前ぶれと同時に確かめる
+    // App Check の印（アプリが X-Firebase-AppCheck に付ける）。APPCHECK_MODE が enforce なら、無い・正しくないものを断る
+    //（wrangler.toml は本番・検証とも enforce。検証は APPCHECK_SKIP_PROJECTS で外している）。enforce でなければ数えるだけ
+    //（呼んだ記録の appcheck）。ほかの前ぶれと同時に確かめる
     const 印の約束 = 印を確かめる(request.headers.get('X-Firebase-AppCheck'), 本人.aud).catch(() => 'bad');
     const 印で止めるか = async () => 印を強いるか(env, 本人.aud) && (await 印の約束) !== 'ok';
     const 印で断る = () =>
@@ -171,46 +220,13 @@ export default {
       return 答える(結果.中身, 結果.状態, 許す出どころ);
     }
 
-    // 管理者の合言葉（src/kanri.mjs。2026-11-14）。持ち主かは、その人の証で団体の private を読めるかで確かめる。
-    // 回数は人ごとに 1 分 10 回（部員のログインと同じ枠の数え方）。まちがいの数は kanri.mjs が団体ごとに数える
-    if (url.pathname === '/kanri') {
-      if (!(await 回数に収まるか({ sub: '管理:' + 本人.sub }, env.RATE_KOJIN)))
-        return 答える({ error: '呼びすぎです。1 分ほど待ってからお試しください' }, 429, 許す出どころ);
+    // サービスアカウントで読み書きする道（上の 別の道たち）
+    const 別の道 = Object.hasOwn(別の道たち, url.pathname) ? 別の道たち[url.pathname] : null;
+    if (別の道) {
+      if (!(await 回数に収まるか({ sub: 別の道.印 + 本人.sub }, env[別の道.数え])))
+        return 答える({ error: 別の道.呼びすぎ }, 429, 許す出どころ);
       if (await 印で止めるか()) return 印で断る();
-      // 端末の App Check の印も渡す（その人の証で Firestore を読むときに添える。強いていると、無ければ断られる）
-      const 結果 = await 管理者を確かめる(request, env, 本人, 証, {
-        印: request.headers.get('X-Firebase-AppCheck') || '',
-      });
-      return 答える(結果.中身, 結果.状態, 許す出どころ);
-    }
-
-    // 部員（自分）の記録（src/jibun.mjs。3 段目・2026-11-19 本人）。記録を直接読めない役の個人ログインに、その人の行だけを
-    // 渡す。所属の証は jibun.mjs が読んで確かめる。回数は人ごとに 1 分 120 回（全部を取るときは続けて呼ぶ。1 ページは最初 5 件、そのあとは答えの大きさで決める）
-    if (url.pathname === '/jibun') {
-      if (!(await 回数に収まるか({ sub: '自分:' + 本人.sub }, env.RATE_JIBUN)))
-        return 答える({ error: '呼びすぎです。少し待ってからお試しください' }, 429, 許す出どころ);
-      if (await 印で止めるか()) return 印で断る();
-      const 結果 = await 自分の記録を返す(request, env, 本人);
-      return 答える(結果.中身, 結果.状態, 許す出どころ);
-    }
-
-    // ライブのリンクの期限を延ばす（src/enchou.mjs。2026-11-26 B3）。所属は enchou.mjs がサービスアカウントで読んで確かめる。
-    // 回数は人ごとに 1 分 10 回（部員のログインと同じ枠の数え方）
-    if (url.pathname === '/enchou') {
-      if (!(await 回数に収まるか({ sub: '延長:' + 本人.sub }, env.RATE_KOJIN)))
-        return 答える({ error: '呼びすぎです。1 分ほど待ってからお試しください' }, 429, 許す出どころ);
-      if (await 印で止めるか()) return 印で断る();
-      const 結果 = await 期限を延ばす(request, env, 本人);
-      return 答える(結果.中身, 結果.状態, 許す出どころ);
-    }
-
-    // 個人ID を替えた人の、前の ID の所属の証を消す（src/akashi.mjs。2026-12-06 本人「追い出す」）。
-    // 呼べる人は akashi.mjs が確かめる。回数は人ごとに 1 分 10 回（部員のログインと同じ枠の数え方）
-    if (url.pathname === '/akashi') {
-      if (!(await 回数に収まるか({ sub: '証:' + 本人.sub }, env.RATE_KOJIN)))
-        return 答える({ error: '呼びすぎです。1 分ほど待ってからお試しください' }, 429, 許す出どころ);
-      if (await 印で止めるか()) return 印で断る();
-      const 結果 = await 古い証を消す(request, env, 本人);
+      const 結果 = await 別の道.する(request, env, 本人, 証);
       return 答える(結果.中身, 結果.状態, 許す出どころ);
     }
 
@@ -258,7 +274,7 @@ export default {
       request.method === 'GET' || request.method === 'HEAD'
         ? Promise.resolve(undefined)
         : request.arrayBuffer();
-    const 模型の種 = 流し読みか ? '流し読み' : '生成';
+    const 模型の種 = 道の種(道);
     const 模型の約束 = Promise.all([直近の答え(env, 模型の種), 最近打ち切った模型たち(env, 模型の種)]);
     // 回数。人ごとは前ぶれと同時に数える（数えられるのはその人の枠だけ）。全員合わせての回数は、通してよい人と
     // 分かってから数える（2026-11-07 のレビュー。同時に数えると、断られる匿名の口座を作り替えて呼び続けるだけで
@@ -287,7 +303,7 @@ export default {
     const 一日 = await 一日の枠に収まるか(env, {
       企画: 本人.aud,
       人: 本人.sub,
-      団体: /^[0-9A-Za-z_-]{1,64}$/.test(付いた団体) ? 付いた団体 : '',
+      団体: 団体の形.test(付いた団体) ? 付いた団体 : '',
     });
     if (!一日.収まる) {
       体の約束.catch(() => {});
@@ -345,8 +361,7 @@ export default {
       切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
       チャットか
     );
-    // 直近に答えた模型から試す（答えない模型を毎回待たない。答えた模型を見る長さ の説明）
-    // 直近に答えた模型から試し、この 6 時間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
+    // 直近に答えた模型から試し、遅いを覚える長さ（6 時間）の間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
     if (候補.length > 1) {
       const [答え, 遅い表] = await 模型の約束;
       候補 = 並べる(候補, 答え, 遅い表);
@@ -362,9 +377,21 @@ export default {
         })
       : Promise.resolve(null);
     待たずに(受けた行);
+    // 呼んだ記録を残す（待たない。書けなくても答えは返す）。受けた行があれば書き足し、書けていなければ 1 行足す
+    const 記録を残す = (結果, 書けないとき) => {
+      if (!env.KAIZEN_DB) return;
+      待たずに(
+        Promise.all([受けた行, 印の約束.catch(() => '')])
+          .then(([行, 印の様子]) => {
+            const 記録 = { 企画: 本人.aud, 道, 前ぶれ, 印: 印の様子, ...結果 };
+            return 行 ? 呼んだ記録を書き足す(env, 行, 記録) : 呼んだ記録を残す(env, 記録);
+          })
+          .catch((e) => console.warn(書けないとき, e))
+      );
+    };
     const 送り = await 上流へ送る({
       候補,
-      頼んだ模型: (String(道).match(/models\/([^/:]+):/) || [])[1],
+      頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
       始めの鍵: 次の鍵++ % 鍵たち.length,
       search: url.search || '',
@@ -380,28 +407,17 @@ export default {
     if (送り.つながらない) {
       // つながらなかった呼び出しも記録に残す（前は「受けた」行が状態 0 のまま残り、途中で閉じた呼び出しと
       // 見分けられなかった。12/3 の点検）。返す状態と同じ 502 で書く
-      if (env.KAIZEN_DB) {
-        const 記録 = {
-          企画: 本人.aud,
-          道,
+      記録を残す(
+        {
           使った模型: 送り.使った模型 || '',
           状態: 502,
           先頭まで: Date.now() - 送り始め,
           送った回数: 送り.送った回数 || 0,
           混んだ: 送り.混んだ || 0,
           遅かった: 送り.遅かった || 0,
-          印: '',
-          前ぶれ,
-        };
-        待たずに(
-          Promise.all([受けた行, 印の約束.catch(() => '')])
-            .then(([行, 印の様子]) => {
-              記録.印 = 印の様子;
-              return 行 ? 呼んだ記録を書き足す(env, 行, 記録) : 呼んだ記録を残す(env, 記録);
-            })
-            .catch((e) => console.warn('つながらなかった記録を残せませんでした', e))
-        );
-      }
+        },
+        'つながらなかった記録を残せませんでした'
+      );
       return 答える({ error: 'Gemini につながりませんでした', 訳: 送り.訳 }, 502, 許す出どころ);
     }
     const { 返事, 使った, 使った模型, 混んだ } = 送り;
@@ -418,34 +434,25 @@ export default {
       `鍵 ${使った + 1}/${鍵たち.length} ${使った模型 || '-'} ${返事.status}${混んだ ? ` 混み${混んだ}` : ''} 前ぶれ${前ぶれ}ms ${先頭まで}ms 送った${送り.送った回数}${送り.遅かった ? ` 打ち切り${送り.遅かった}` : ''} 印${印の様子}`
     );
     // 答えた模型を実体の中でも控える（次の呼び出しで D1 を読まずに済む）
-    if (返事.status === 200 && 使った模型) 答えた模型を控える(流し読みか ? '流し読み' : '生成', 使った模型);
-    // 遅いときにどこで詰まったか後から見られるよう、1 回ごとに残す（待たない。書けなくても答えは返す）
-    if (env.KAIZEN_DB) {
-      const 記録 = {
-        企画: 本人.aud,
-        道,
+    if (返事.status === 200 && 使った模型) 答えた模型を控える(模型の種, 使った模型);
+    // 遅いときにどこで詰まったか後から見られるよう、1 回ごとに残す
+    記録を残す(
+      {
         使った模型,
         状態: 返事.status,
         先頭まで,
         送った回数: 送り.送った回数,
         混んだ,
         遅かった: 送り.遅かった || 0,
-        印: 印の様子,
-        前ぶれ,
-      };
-      // 受けた行があれば書き足す。書けていなければ前のとおり 1 行足す
-      待たずに(
-        受けた行
-          .then((行) => (行 ? 呼んだ記録を書き足す(env, 行, 記録) : 呼んだ記録を残す(env, 記録)))
-          .catch((e) => console.warn('呼んだ記録を残せませんでした', e))
-      );
-    }
+      },
+      '呼んだ記録を残せませんでした'
+    );
     return new Response(返事.body, { status: 返事.status, headers: 出す頭 });
   },
 
-  // 毎日の定時の処理（wrangler.toml の [triggers]）。1 年を過ぎた改善のための保存を消す
+  // 定時の処理（wrangler.toml の [triggers]）。1 時間ごとの見回り（見回りの時刻。本番だけ）と、
+  // 毎日 3:17 JST の片付け（呼んだ記録・通してよいかの控え・1 日の数・1 年を過ぎた改善のための保存）
   scheduled(event, env, ctx) {
-    // 1 時間ごとの見回り（見回る）。毎日の片付けとは別の定時
     if (event && event.cron === 見回りの時刻) {
       ctx.waitUntil(
         見回る(env).then(
@@ -633,7 +640,10 @@ function 上流の道にする(url, 許す模型) {
  * 鍵は、429・403 などなら次の鍵に替える（全部だめなら次の模型へ）。最後の模型が混んでいるときだけ、
  * 待って送り直す（混みの待ち）。
  * @param {{候補:{模型:string,道:string}[], 鍵たち:string[], 始めの鍵:number, search:string, method:string,
- *   体?:ArrayBuffer, 種?:string|null, 依頼者?:string|null, fetch?:Function, 待つ?:(ms:number)=>Promise<void>}} 注文
+ *   体?:ArrayBuffer|Uint8Array, 骨の字?:string|null, 頼んだ模型?:string, 種?:string|null, 依頼者?:string|null,
+ *   打ち切りを書く?:(模型:string)=>void,
+ *   fetch?:Function, 待つ?:(ms:number)=>Promise<void>, 今?:() => number, 待ちの上限?:number, 全体の締め切り?:number,
+ *   一回の上限?:number, 送る上限?:number}} 注文 fetch から下は検査で差し替える
  */
 export async function 上流へ送る(注文) {
   const { 候補, 鍵たち, search, method, 体, 種, 依頼者, 骨の字 } = 注文;
@@ -934,7 +944,7 @@ function 考える量を差す(体, 量) {
   const 元 = バイトに(体);
   // 終わりの空白を飛ばして、最後が } の体だけ（JSON の物）
   let 末 = 元.length - 1;
-  while (末 >= 0 && (元[末] === 0x20 || 元[末] === 0x0a || 元[末] === 0x0d || 元[末] === 0x09)) 末--;
+  while (末 >= 0 && 空白か(元[末])) 末--;
   if (末 < 1 || 元[末] !== 0x7d) return 体;
   const 差す = `"thinkingConfig":{"thinkingBudget":${量}}`;
   // generationConfig は写真（contents）のあとに来るので、後ろから探す（写真の base64 をなめない）
@@ -945,10 +955,13 @@ function 考える量を差す(体, 量) {
   }
   // generationConfig が無い：最後の } の前に足す。空の体（{}）はそのまま
   let 前 = 末 - 1;
-  while (前 >= 0 && (元[前] === 0x20 || 元[前] === 0x0a || 元[前] === 0x0d || 元[前] === 0x09)) 前--;
+  while (前 >= 0 && 空白か(元[前])) 前--;
   if (前 < 0 || 元[前] === 0x7b) return 体;
   return つなぐ(元.subarray(0, 末), ',"generationConfig":{' + 差す + '}', 元.subarray(末));
 }
+
+/** JSON の空白（空白・改行・復帰・タブ）のバイトか */
+const 空白か = (b) => b === 0x20 || b === 0x0a || b === 0x0d || b === 0x09;
 
 /** ArrayBuffer も Uint8Array として見る（写さない） */
 function バイトに(体) {
@@ -1034,7 +1047,7 @@ export function 体の骨(体, 上限 = Infinity) {
     // \" があると途中で切れ、残りが骨に入って JSON として読めなくなった。見張りは読めない骨を断るので、それで
     // アプリの体まで断らないように。直前の \ が奇数個なら逃がした引用符）
     let 終わり = -1;
-    for (let 探す = 中の始め; ; ) {
+    for (let 探す = 中の始め; ;) {
       const 場所 = 元.indexOf(0x22, 探す);
       if (場所 < 0) break;
       let 斜線 = 0;
@@ -1369,7 +1382,7 @@ export async function 通してよい人か(本人, 証, 道具 = {}) {
  */
 export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
   const 今 = 道具.今 || Date.now();
-  const 団体 = /^[0-9A-Za-z_-]{1,64}$/.test(String(道具.団体 || '')) ? String(道具.団体) : '';
+  const 団体 = 団体の形.test(String(道具.団体 || '')) ? String(道具.団体) : '';
   const 鍵 = `${本人.aud}|${本人.sub}|${団体}`;
   let 控え = 通す控え.get(鍵);
   const 答え = (x) => ({ 通す: !!(x && x.通す), 団体: (x && x.通す && (団体 || x.団体)) || '' });
@@ -1460,7 +1473,7 @@ async function 団体を読めるか(本人, 読む) {
     const 帳面 = (Array.isArray(j) ? j : []).find((x) => x && x.document);
     団体 = 帳面 && (帳面.document.fields?.id?.stringValue || 帳面.document.name.split('/').pop());
   }
-  if (!団体 || !/^[0-9A-Za-z_-]{1,64}$/.test(団体)) return false;
+  if (!団体 || !団体の形.test(団体)) return false;
   const r = await 読む(`/groups/${団体}`);
   if (届かない(r)) throw new Error('届かない');
   // 団体の文書が無くても（404）、読むのを許されたなら決まりは通している。通すときは見つけた団体を返す（1 日の上限の数え）
@@ -1476,6 +1489,11 @@ async function 証を確かめる(証, 企画たち) {
   return 中身;
 }
 
+/** 上流の道の種（流し読み・生成） */
+const 道の種 = (道) => (/:streamGenerateContent$/.test(道) ? '流し読み' : '生成');
+/** 上流の道の模型の名（一覧の道などで無ければ空） */
+const 道の模型 = (道) => (String(道).match(/models\/([^/:]+):/) || [])[1] || '';
+
 /** 呼んだ記録（chukei_calls）を残す日数。遅さを調べるためだけなので短く */
 export const 呼んだ記録の日数 = 90;
 
@@ -1484,8 +1502,8 @@ export const 呼んだ記録の日数 = 90;
  * 状態 0 のまま残った行は、答えが来る前に使う人が閉じた（または実体が止まった）呼び出し（2026-11-28 本人）
  */
 export async function 受けた記録を書く(env, 記録, 今 = Date.now()) {
-  const 種 = /:streamGenerateContent$/.test(記録.道) ? '流し読み' : '生成';
-  const 頼んだ模型 = (String(記録.道).match(/models\/([^/:]+):/) || [])[1] || '';
+  const 種 = 道の種(記録.道);
+  const 頼んだ模型 = 道の模型(記録.道);
   const 結果 = await env.KAIZEN_DB.prepare(
     "INSERT INTO chukei_calls (at, project, kind, requested, used, status, first_ms, sends, busy, slow, appcheck, pre_ms) VALUES (?1, ?2, ?3, ?4, '', 0, NULL, 0, 0, 0, '', ?5) RETURNING rowid"
   )
@@ -1517,8 +1535,8 @@ export async function 呼んだ記録を書き足す(env, 行, 記録) {
  * 何の模型で答えたか・最初の答えまで何ミリ秒か・何回送ったか（鍵や模型の切り替え）・混みの待ちの回数。
  */
 export async function 呼んだ記録を残す(env, 記録, 今 = Date.now()) {
-  const 種 = /:streamGenerateContent$/.test(記録.道) ? '流し読み' : '生成';
-  const 頼んだ模型 = (String(記録.道).match(/models\/([^/:]+):/) || [])[1] || '';
+  const 種 = 道の種(記録.道);
+  const 頼んだ模型 = 道の模型(記録.道);
   // appcheck … App Check の印の様子（ok・none・bad）。pre_ms … 受けてから上流へ送り始めるまで（前ぶれ。証・通してよいか・回数・体）
   await env.KAIZEN_DB.prepare(
     'INSERT INTO chukei_calls (at, project, kind, requested, used, status, first_ms, sends, busy, slow, appcheck, pre_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)'
