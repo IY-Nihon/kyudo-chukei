@@ -4,12 +4,16 @@
  * ■ なぜ
  *   前の管理者モードは画面の鍵だけで、団体の口座でログインした端末は決まり上なんでもできた。
  *   合言葉はここ（中継）だけが知り、合っていたら、その口座（uid）に期限つきの「管理者」の印を
- *   Firestore の admin_sessions/{団体}_{uid} に書く。決まり（firestore.rules の isGroupAdmin・memberAdmin）は、
+ *   Firestore の admin_sessions/{団体}_{uid}_{ログインの時刻} に書く。決まり（firestore.rules の isGroupAdmin・memberAdmin）は、
  *   前から管理者モードの中にあった操作のうち決まりで見分けられるもの（招待リンク・役を決める・運営の人の直す・個人ID）を
  *   この印のある口座だけに通す（11/18 本人：合言葉で守る範囲は前の管理者モードのまま）。印は端末からは書けない（write: false）。
  *   印には、合言葉を入れた端末のログインの時刻（ID トークンの auth_time）も書き、決まりが今の証の auth_time と照らし合わせる。
  *   団体のアカウントは何台でも同じ口座で入れるので、口座だけだとほかの端末にも効いた（11/19 本人「端末ごとにする」）。
  *   auth_time は Google が署名した証の中の値なので、端末は書き換えられない。その端末で入り直すと時刻が変わり、印は効かなくなる
+ *   置き場は端末（ログインの時刻）ごとに分ける：admin_sessions/{団体}_{uid}_{auth_time}（2026-12-11 本人「何台でも使えるように」）。
+ *   前は {団体}_{uid} の 1 つだけで、同じ団体アカウントで 2 台が管理者モードに入ると、あとの端末が印を書き換え、先の端末は
+ *   招待リンク・役を断られた。前の置き場は、出るときと書くときに消す（決まりは移るあいだ前の置き場も通す）。
+ *   切れた印は、書くときにその口座の分を片付ける（入り直すたびに置き場が増えるため）
  *
  * ■ App Check
  *   その人の証で Firestore を読むときは、端末の App Check の印（X-Firebase-AppCheck）を添える。本番は Firestore で
@@ -256,10 +260,46 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
   const 入り直した直後 = Number.isFinite(本人.auth_time) && 今 - 本人.auth_time * 1000 <= 入り直しの長さ;
 
   let SAの証;
+  const ログインの時刻 = Number.isFinite(本人.auth_time) ? Math.floor(本人.auth_time) : 0;
+  /** 前の置き場（口座ごとに 1 つ。12/11 まで） */
+  const 前の印の道 = `${根}/admin_sessions/${団体}_${encodeURIComponent(本人.sub)}`;
+  /** この端末の印の置き場（決まりの hasAdminSession が同じ名前を組み立てる） */
+  const 印の道 = `${前の印の道}_${ログインの時刻}`;
+  const 消す = async (道) => {
+    const r = await 送る(道, { method: 'DELETE', headers: { Authorization: 'Bearer ' + SAの証 } });
+    if (!(r.ok || r.status === 404)) throw new Error('消せない ' + r.status);
+  };
+  /** この口座の切れた印を片付ける。片付けられなくても印を書くのは止めない */
+  const 切れた印を片付ける = async () => {
+    try {
+      const r = await 送る(`${根}:runQuery`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + SAの証, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'admin_sessions' }],
+            where: {
+              fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: 本人.sub } },
+            },
+            limit: 50,
+          },
+        }),
+      });
+      if (!r.ok) return;
+      for (const 行 of await r.json()) {
+        const 文書 = 行 && 行.document;
+        const 期限 =
+          文書 && 文書.fields && 文書.fields.expiresAt && Date.parse(文書.fields.expiresAt.timestampValue);
+        if (文書 && !(期限 > 今)) await 消す(`https://firestore.googleapis.com/v1/${文書.name}`);
+      }
+    } catch {
+      // 片付けは次に書くときにまた試す
+    }
+  };
   const 印を書く = async () => {
     SAの証 = SAの証 || (await サービスの証(鍵束, 本人.aud, { 送る, 今 }));
     const 期限 = 今 + 印の長さ;
-    const 書いた = await 送る(`${根}/admin_sessions/${団体}_${encodeURIComponent(本人.sub)}`, {
+    const 書いた = await 送る(印の道, {
       method: 'PATCH',
       headers: { Authorization: 'Bearer ' + SAの証, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -268,22 +308,21 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
           uid: { stringValue: 本人.sub },
           expiresAt: { timestampValue: new Date(期限).toISOString() },
           // この端末のログインの時刻（決まりが今の証と照らし合わせる。無い・数でない証は 0 で、決まりに合わない）
-          authTime: {
-            integerValue: String(Number.isFinite(本人.auth_time) ? Math.floor(本人.auth_time) : 0),
-          },
+          authTime: { integerValue: String(ログインの時刻) },
         },
       }),
     });
     if (!書いた.ok) throw new Error('書けない ' + 書いた.status);
+    // 前の置き場の印は、この端末のものでもほかの端末のものでも、もう要らない（決まりは新しい置き場で通す）
+    await 消す(前の印の道).catch(() => {});
+    await 切れた印を片付ける();
     return 期限;
   };
+  /** この端末の印を消す（ほかの端末の印は残す） */
   const 印を消す = async () => {
     SAの証 = SAの証 || (await サービスの証(鍵束, 本人.aud, { 送る, 今 }));
-    const r = await 送る(`${根}/admin_sessions/${団体}_${encodeURIComponent(本人.sub)}`, {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer ' + SAの証 },
-    });
-    if (!(r.ok || r.status === 404)) throw new Error('消せない ' + r.status);
+    await 消す(印の道);
+    await 消す(前の印の道);
   };
 
   try {

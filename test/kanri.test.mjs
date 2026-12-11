@@ -74,6 +74,20 @@ function 偽の雲() {
       return 返す({}, 403);
     }
     assert.strictEqual(頼み.headers.Authorization, 'Bearer sa-token', '印はサービスアカウントで書く');
+    // 切れた印の片付け（uid で引く）
+    if (url.endsWith(':runQuery')) {
+      const uid = JSON.parse(頼み.body).structuredQuery.where.fieldFilter.value.stringValue;
+      return 返す(
+        [...印]
+          .filter(([, 欄]) => 欄.uid && 欄.uid.stringValue === uid)
+          .map(([道, 欄]) => ({
+            document: {
+              name: `projects/kyudoscoremanager-stg/databases/(default)/documents${道}`,
+              fields: 欄,
+            },
+          }))
+      );
+    }
     if (頼み.method === 'PATCH') {
       印.set(道, JSON.parse(頼み.body).fields);
       return new Response('{}', { status: 200 });
@@ -103,6 +117,9 @@ function 偽の置き場() {
     },
   };
 }
+
+/** 端末（ログインの時刻）ごとの印の置き場（2026-12-11） */
+const 印の道 = (auth_time, uid = 'u1') => `/admin_sessions/G1_${uid}_${auth_time}`;
 
 const 頼み = (体) =>
   new Request('https://x/kanri', { method: 'POST', body: JSON.stringify({ 団体: 'G1', ...体 }) });
@@ -150,7 +167,7 @@ test('作る：入り直した直後だけ作れる。作ったら印（12 時�
   const 作った = await 呼ぶ({ 操作: '作る', 新しい: 'abcdef12' });
   assert.equal(作った.中身.結果, '作った');
   assert.equal(作った.中身.期限, 今 + 印の長さ);
-  const 書いた = 雲.印.get('/admin_sessions/G1_u1');
+  const 書いた = 雲.印.get(印の道(Math.floor(今 / 1000) - 60));
   assert.equal(書いた.groupId.stringValue, 'G1');
   assert.equal(Date.parse(書いた.expiresAt.timestampValue), 今 + 印の長さ);
   // 端末ごと（11/19 本人）：この証のログインの時刻を書く（決まりが今の証の auth_time と照らし合わせる）
@@ -173,7 +190,7 @@ test('入る：合えば印。5 回まちがえると 15 分止まり、止ま�
   assert.equal(雲.印.size, 0);
   const あと = await 呼ぶ({ 操作: '入る', 合言葉: 'abcdef12' }, { 今: 今 + 止める長さ + 1000 });
   assert.equal(あと.中身.結果, '入れた');
-  assert.ok(雲.印.has('/admin_sessions/G1_u1'));
+  assert.ok(雲.印.has(印の道(Math.floor(今 / 1000) - 60)));
 });
 
 test('変える：今の合言葉が合うか、入り直した直後なら変えられる。出ると印が消える', async () => {
@@ -192,8 +209,37 @@ test('変える：今の合言葉が合うか、入り直した直後なら変�
   assert.equal((await 呼ぶ({ 操作: '変える', 新しい: 'newpass2' })).中身.結果, '変えた');
   assert.equal((await 呼ぶ({ 操作: '入る', 合言葉: 'newpass1' })).中身.結果, '違う');
   assert.equal((await 呼ぶ({ 操作: '入る', 合言葉: 'newpass2' })).中身.結果, '入れた');
+  // 出ると、この端末（ログインの時刻）の印だけが消える。古い入りの端末で変えたときの印は、その端末のもの
   await 呼ぶ({ 操作: '出る' });
+  assert.ok(!雲.印.has(印の道(Math.floor(今 / 1000) - 60)));
+  await 呼ぶ({ 操作: '出る' }, 古い入り);
   assert.equal(雲.印.size, 0);
+});
+
+test('2 台（2026-12-11 本人「何台でも」）：同じ口座でもログインの時刻ごとに印を置き、出ると自分の分だけ消える。前の置き場と切れた印は片付ける', async () => {
+  const { 呼ぶ, 雲, 今 } = await 用意();
+  await 呼ぶ({ 操作: '作る', 新しい: 'abcdef12' });
+  const 一台目 = Math.floor(今 / 1000) - 60;
+  const 二台目 = { 本人: { auth_time: 一台目 - 1800 } };
+  // 前の形の印（12/11 まで）と、切れた印
+  雲.印.set('/admin_sessions/G1_u1', { uid: { stringValue: 'u1' } });
+  雲.印.set(印の道(1), {
+    uid: { stringValue: 'u1' },
+    expiresAt: { timestampValue: new Date(今 - 1000).toISOString() },
+  });
+  雲.印.set(印の道(1, 'u2'), {
+    uid: { stringValue: 'u2' },
+    expiresAt: { timestampValue: new Date(今 - 1000).toISOString() },
+  });
+  assert.equal((await 呼ぶ({ 操作: '入る', 合言葉: 'abcdef12' }, 二台目)).中身.結果, '入れた');
+  assert.ok(雲.印.has(印の道(一台目)), '一台目の印が残っていない');
+  assert.ok(雲.印.has(印の道(一台目 - 1800)), '二台目の印が無い');
+  assert.ok(!雲.印.has('/admin_sessions/G1_u1'), '前の置き場が残っている');
+  assert.ok(!雲.印.has(印の道(1)), '切れた印が残っている');
+  assert.ok(雲.印.has(印の道(1, 'u2')), 'ほかの口座の印まで消した');
+  await 呼ぶ({ 操作: '出る' }, 二台目);
+  assert.ok(雲.印.has(印の道(一台目)), '出たら一台目の印まで消えた');
+  assert.ok(!雲.印.has(印の道(一台目 - 1800)));
 });
 
 /** REST の役の文書の欄 */
@@ -232,7 +278,10 @@ test('運営の役の人（11/19）：様子・入る・出るは使える。作
   assert.equal((await 呼ぶ({ 操作: '入る', 合言葉: 'xxxxxx' }, 部員で)).中身.結果, '違う');
   const 入った = await 呼ぶ({ 操作: '入る', 合言葉: 'abcdef12' }, 部員で);
   assert.equal(入った.中身.結果, '入れた');
-  assert.ok(雲.印.has('/admin_sessions/G1_u1'), '印を書いていない');
+  assert.ok(
+    雲.印.has(印の道(Math.floor(Date.parse('2026-11-14T03:00:00Z') / 1000) - 60)),
+    '印を書いていない'
+  );
   assert.equal((await 呼ぶ({ 操作: '作る', 新しい: 'zzzzzz99' }, 部員で)).状態, 403);
   assert.equal((await 呼ぶ({ 操作: '変える', 今の: 'abcdef12', 新しい: 'zzzzzz99' }, 部員で)).状態, 403);
   await 呼ぶ({ 操作: '出る' }, 部員で);
@@ -326,11 +375,16 @@ test('D1の置き場：1〜5 回は数え、6 回目でその場で止め、止�
   if (!用意) return;
   const { 置き場 } = 用意;
   const t0 = 1_000_000;
-  for (let i = 1; i <= まちがいの上限; i++) assert.deepEqual(await 置き場.一つ足す('fail:G1', t0), { 数: i, 止める: 0 });
+  for (let i = 1; i <= まちがいの上限; i++)
+    assert.deepEqual(await 置き場.一つ足す('fail:G1', t0), { 数: i, 止める: 0 });
   const 六 = await 置き場.一つ足す('fail:G1', t0 + 1000);
   assert.deepEqual(六, { 数: 0, 止める: t0 + 1000 + 止める長さ });
   assert.deepEqual(await 置き場.一つ足す('fail:G1', t0 + 5000), 六, '止めている間は延ばさない');
-  assert.deepEqual(await 置き場.一つ足す('fail:G1', 六.止める), { 数: 1, 止める: 0 }, '時刻を過ぎたら 1 回目から');
+  assert.deepEqual(
+    await 置き場.一つ足す('fail:G1', 六.止める),
+    { 数: 1, 止める: 0 },
+    '時刻を過ぎたら 1 回目から'
+  );
 });
 
 test('D1の置き場：{数: 5, 止める: 0} のまま残っていても、次に試したときに止めて、15 分後には入れる', async (t) => {
@@ -338,7 +392,11 @@ test('D1の置き場：{数: 5, 止める: 0} のまま残っていても、次�
   if (!用意) return;
   const { 置き場, 帳 } = 用意;
   const t0 = 2_000_000;
-  帳.prepare('INSERT INTO kanri (key, value, at) VALUES (?1, ?2, ?3)').run('fail:G2', JSON.stringify({ 数: まちがいの上限, 止める: 0 }), t0);
+  帳.prepare('INSERT INTO kanri (key, value, at) VALUES (?1, ?2, ?3)').run(
+    'fail:G2',
+    JSON.stringify({ 数: まちがいの上限, 止める: 0 }),
+    t0
+  );
   const 次 = await 置き場.一つ足す('fail:G2', t0 + 10);
   assert.deepEqual(次, { 数: 0, 止める: t0 + 10 + 止める長さ });
   assert.deepEqual(await 置き場.一つ足す('fail:G2', t0 + 10 + 止める長さ), { 数: 1, 止める: 0 });
