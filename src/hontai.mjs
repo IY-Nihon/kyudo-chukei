@@ -11,6 +11,8 @@
  *     POST /v1beta/models/{model}:generateContent
  *     POST /v1beta/models/{model}:streamGenerateContent?alt=sse
  *     GET  /v1beta/models
+ *     POST /v1beta/decisions … Gemini Decision 1（写真への問いに確率で答える。記録表の書き方の見分け。2026-12-15）。
+ *                              模型は 判定の模型 だけ・入力と問いの数に上限（判定の体を確かめる）。模型の切り替えはしない
  *   体は写真の base64 を抜いた骨（体の骨）だけ字にして見て、そのまま Gemini へ流す（写真は大きく、無料枠の CPU を食う）。
  *   ほかの道：
  *     GET  / ・/health … 生きているか（鍵の数は出さない）
@@ -262,7 +264,8 @@ export default {
       url,
       env.ALLOWED_MODELS.split(',').map((s) => s.trim())
     );
-    if (!道) {
+    const 判定か = 道 === 判定の道;
+    if (!道 || (判定か && request.method !== 'POST')) {
       await 通すの約束.catch(() => {});
       return 答える({ error: 'この道は中継しません' }, 404, 許す出どころ);
     }
@@ -336,7 +339,7 @@ export default {
     if (骨 && 骨.大きすぎ) return 答える({ error: '送る中身が大きすぎます' }, 413, 許す出どころ);
     const 体の字 = 骨 ? 骨.字 : null;
     // アプリが使わない道具（Google 検索など）と cachedContent は送らない（S3）
-    const 断る訳 = 中継しない体か(体の字);
+    const 断る訳 = 判定か ? 判定の体を確かめる(体の字) : 中継しない体か(体の字);
     if (断る訳) return 答える({ error: 断る訳 }, 400, 許す出どころ);
     // 道具（function calling）の返事の role。@google/generative-ai 0.24 は functionResponse を
     // role:"function" で送るが、いまの Gemini API（3.6-flash）は 'function' を受けず
@@ -356,11 +359,14 @@ export default {
     const チャットか = 流し読みか && 体の字 !== null && 体の字.indexOf('"systemInstruction":') >= 0;
     // 試験で「その模型そのものの答え」を見たいときは、X-Kyudo-No-Chain: 1 を付けると切り替えない
     const 切り替えない = !!request.headers.get('X-Kyudo-No-Chain');
-    let 候補 = 候補の模型たち(
-      道,
-      切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
-      チャットか
-    );
+    // Decision 1 は 1 つの模型だけ（切り替えない。体も変えない：頼んだ模型と同じ名にするので 考えない体 を通らない）
+    let 候補 = 判定か
+      ? [{ 模型: 判定の模型, 道 }]
+      : 候補の模型たち(
+          道,
+          切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
+          チャットか
+        );
     // 直近に答えた模型から試し、遅いを覚える長さ（6 時間）の間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
     if (候補.length > 1) {
       const [答え, 遅い表] = await 模型の約束;
@@ -625,12 +631,41 @@ function 答える(中身, 状態, 出どころ) {
  */
 function 上流の道にする(url, 許す模型) {
   const 道 = url.pathname;
-  if (道 === '/v1beta/models' || 道 === '/v1/models') return 道;
+  if (道 === '/v1beta/models' || 道 === '/v1/models' || 道 === 判定の道) return 道;
   const m = 道.match(/^\/(v1beta|v1)\/models\/([^/:]+):(generateContent|streamGenerateContent)$/);
   if (!m) return null;
   const 模型 = m[2];
   if (!許す模型.includes(模型)) return null;
   return 道;
+}
+
+/** Gemini Decision 1 の道と、通す模型（2026-12-15。記録表の書き方を見分ける） */
+export const 判定の道 = '/v1beta/decisions';
+export const 判定の模型 = 'gemini-decision-1';
+/** 1 回に送ってよい入力（字・写真）と問いの数。アプリは切り抜き 9 枚（入力 19）・問い 9 */
+export const 判定の上限 = { 入力: 40, 問い: 40 };
+
+/**
+ * Decision 1 の体（写真の base64 を抜いた骨の字）を確かめる。断る訳、通すなら null。
+ * 模型は 判定の模型 だけ。アプリと関係の無い大きな問い（1 回に 1,000 問まで送れる）で枠を食わせないよう、数にも上限を置く
+ * @param {string|null} 文
+ * @returns {string|null}
+ */
+export function 判定の体を確かめる(文) {
+  if (文 === null || 文 === undefined) return '中身がありません';
+  let 体;
+  try {
+    体 = JSON.parse(文);
+  } catch {
+    return '中身の形が違います';
+  }
+  if (!体 || typeof 体 !== 'object' || Array.isArray(体)) return '中身の形が違います';
+  if (体.model !== 判定の模型 && 体.model !== 'models/' + 判定の模型) return 'この模型は中継しません';
+  if (!Array.isArray(体.input) || !体.input.length || 体.input.length > 判定の上限.入力) return '入力の数が違います';
+  if (!体.questions || typeof 体.questions !== 'object' || Array.isArray(体.questions)) return '問いの形が違います';
+  const 問いの数 = Object.keys(体.questions).length;
+  if (!問いの数 || 問いの数 > 判定の上限.問い) return '問いの数が違います';
+  return null;
 }
 
 /**
@@ -1490,9 +1525,10 @@ async function 証を確かめる(証, 企画たち) {
 }
 
 /** 上流の道の種（流し読み・生成） */
-const 道の種 = (道) => (/:streamGenerateContent$/.test(道) ? '流し読み' : '生成');
+// Decision 1 は「判定」。写真の読み取り（生成）の「直近に答えた模型」に混ぜない
+const 道の種 = (道) => (/:streamGenerateContent$/.test(道) ? '流し読み' : 道 === 判定の道 ? '判定' : '生成');
 /** 上流の道の模型の名（一覧の道などで無ければ空） */
-const 道の模型 = (道) => (String(道).match(/models\/([^/:]+):/) || [])[1] || '';
+const 道の模型 = (道) => (道 === 判定の道 ? 判定の模型 : (String(道).match(/models\/([^/:]+):/) || [])[1] || '');
 
 /** 呼んだ記録（chukei_calls）を残す日数。遅さを調べるためだけなので短く */
 export const 呼んだ記録の日数 = 90;

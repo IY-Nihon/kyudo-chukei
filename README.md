@@ -6,7 +6,7 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 
 - 配り先: https://kyudo-gemini-chukei.kyudo-chukei.workers.dev
 - アプリ側の出入口: `kyudoscoremanager_app/src/geminiChukei.js`
-- 受ける道: `GET /v1beta/models`、`POST /v1beta/models/{model}:generateContent`（`streamGenerateContent?alt=sse` も）。
+- 受ける道: `GET /v1beta/models`、`POST /v1beta/models/{model}:generateContent`（`streamGenerateContent?alt=sse` も）、`POST /v1beta/decisions`（Gemini Decision 1。模型は `gemini-decision-1` だけ・入力と問いは 40 まで。2026-12-15）。
   ほかに `/hozon`（改善のための保存）・`/kojin`（部員のログイン）・`/kanri`（管理者の合言葉）・`/jibun`（部員（自分）の記録）・
   `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/health`。道ごとの説明は `src/hontai.mjs` の頭（`src/index.mjs` は入口だけ）
 - 守り: 出どころ（CORS）・証の署名と企画（本番／検証）・通してよい人か（団体の持ち主か所属の証のある部員）・模型の許可一覧・
