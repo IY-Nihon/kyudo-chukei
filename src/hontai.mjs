@@ -11,8 +11,8 @@
  *     POST /v1beta/models/{model}:generateContent
  *     POST /v1beta/models/{model}:streamGenerateContent?alt=sse
  *     GET  /v1beta/models
- *     POST /v1beta/decisions … Gemini Decision 1（写真への問いに確率で答える。記録表の書き方の見分け。2026-12-15）。
- *                              模型は 判定の模型 だけ・入力と問いの数に上限（判定の体を確かめる）。模型の切り替えはしない
+ *     POST /v1beta/decisions … Gemini Decision 2（予備は 1。写真への問いに確率で答える。記録表の書き方の見分け。2026-12-15）。
+ *                              模型は 判定の模型 だけ・入力と問いの数に上限（判定の体を確かめる）。だめなら 判定の予備 へ（判定の候補）
  *   体は写真の base64 を抜いた骨（体の骨）だけ字にして見て、そのまま Gemini へ流す（写真は大きく、無料枠の CPU を食う）。
  *   ほかの道：
  *     GET  / ・/health … 生きているか（鍵の数は出さない）
@@ -359,16 +359,16 @@ export default {
     const チャットか = 流し読みか && 体の字 !== null && 体の字.indexOf('"systemInstruction":') >= 0;
     // 試験で「その模型そのものの答え」を見たいときは、X-Kyudo-No-Chain: 1 を付けると切り替えない
     const 切り替えない = !!request.headers.get('X-Kyudo-No-Chain');
-    // Decision 1 は 1 つの模型だけ（切り替えない。体も変えない：頼んだ模型と同じ名にするので 考えない体 を通らない）
+    // 判定は Decision 2 から、だめなら予備の Decision 1（12/17 本人）。いつもこの順（下の 並べる で入れ替えない）
     let 候補 = 判定か
-      ? [{ 模型: 判定の模型, 道 }]
+      ? 判定の候補(切り替えない ? null : 体)
       : 候補の模型たち(
           道,
           切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
           チャットか
         );
     // 直近に答えた模型から試し、遅いを覚える長さ（6 時間）の間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
-    if (候補.length > 1) {
+    if (候補.length > 1 && !判定か) {
       const [答え, 遅い表] = await 模型の約束;
       候補 = 並べる(候補, 答え, 遅い表);
     } else 模型の約束.catch(() => {});
@@ -397,6 +397,7 @@ export default {
     };
     const 送り = await 上流へ送る({
       候補,
+      ...(判定か ? { 待ちの上限: 判定の待ち, 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
       始めの鍵: 次の鍵++ % 鍵たち.length,
@@ -639,14 +640,33 @@ function 上流の道にする(url, 許す模型) {
   return 道;
 }
 
-/** Gemini Decision 1 の道と、通す模型（2026-12-15。記録表の書き方を見分ける） */
+/** Gemini Decision の道と、通す模型（2026-12-15。記録表の書き方を見分ける）。既定は 2・予備は 1（12/17 本人） */
 export const 判定の道 = '/v1beta/decisions';
-export const 判定の模型 = 'gemini-decision-1';
+export const 判定の模型 = 'gemini-decision-2';
+export const 判定の予備 = 'gemini-decision-1';
+/** 既定の模型を待つ長さ（ミリ秒）。過ぎたら予備へ移る。アプリが待つのは全部で 6 秒（src/ocr/kakikata.js） */
+export const 判定の待ち = 3500;
 /** 1 回に送ってよい入力（字・写真）と問いの数。アプリは切り抜き 9 枚（入力 19）・問い 9 */
 export const 判定の上限 = { 入力: 40, 問い: 40 };
 
 /**
- * Decision 1 の体（写真の base64 を抜いた骨の字）を確かめる。断る訳、通すなら null。
+ * 判定の候補（既定 → 予備）。判定は模型の名が道でなく体の中にあるので、予備へ送る体は名だけ差し替える。
+ * 差し替えは使うときに 1 回だけ（体は写真入りで大きいので、JSON にほどかず字のまま替える。文字列の中の「"」は
+ * 「\\"」になるので、ここの形には当たらない）
+ * @param {Uint8Array|ArrayBuffer|null} 体 null なら予備を付けない
+ */
+export function 判定の候補(体) {
+  const 既定 = { 模型: 判定の模型, 道: 判定の道 };
+  if (!体) return [既定];
+  const 体を作る = () =>
+    new TextEncoder().encode(
+      new TextDecoder().decode(体).replace(/("model"\s*:\s*")(?:models\/)?gemini-decision-2"/, `$1${判定の予備}"`)
+    );
+  return [既定, { 模型: 判定の予備, 道: 判定の道, 体を作る }];
+}
+
+/**
+ * 判定の体（写真の base64 を抜いた骨の字）を確かめる。断る訳、通すなら null。
  * 模型は 判定の模型 だけ。アプリと関係の無い大きな問い（1 回に 1,000 問まで送れる）で枠を食わせないよう、数にも上限を置く
  * @param {string|null} 文
  * @returns {string|null}
@@ -701,7 +721,7 @@ export async function 上流へ送る(注文) {
   const 頼んだ模型 = 注文.頼んだ模型 ?? (候補[0] && 候補[0].模型);
   const 遅いの鍵 = (模型) => (流し読みか ? '流し読み:' : '生成:') + 模型;
   const 遅いと覚える = (模型) => {
-    if (!模型) return;
+    if (!模型 || 注文.遅いを覚えない) return;
     遅い模型.set(遅いの鍵(模型), Date.now() + 遅いの控え);
     // 実体をまたいで 6 時間後ろへ回すために書く（呼んだところが渡したときだけ）
     if (typeof 注文.打ち切りを書く === 'function') 注文.打ち切りを書く(模型);
@@ -748,7 +768,9 @@ export async function 上流へ送る(注文) {
           ...(止め ? { signal: 止め.signal } : {}),
           headers: 頭,
           body: (切り替えの体[順] ??=
-            候補[順].模型 !== 頼んだ模型
+            候補[順].体を作る
+              ? 候補[順].体を作る()
+              : 候補[順].模型 !== 頼んだ模型
               ? チャットの考えを絞る(考えない体(体, 候補[順].道, 骨の字), 候補[順].模型, 候補[順].道)
               : チャットの考えを絞る(体, 候補[順].模型, 候補[順].道)),
         });
@@ -1525,7 +1547,7 @@ async function 証を確かめる(証, 企画たち) {
 }
 
 /** 上流の道の種（流し読み・生成） */
-// Decision 1 は「判定」。写真の読み取り（生成）の「直近に答えた模型」に混ぜない
+// Gemini Decision は「判定」。写真の読み取り（生成）の「直近に答えた模型」に混ぜない
 const 道の種 = (道) => (/:streamGenerateContent$/.test(道) ? '流し読み' : 道 === 判定の道 ? '判定' : '生成');
 /** 上流の道の模型の名（一覧の道などで無ければ空） */
 const 道の模型 = (道) => (道 === 判定の道 ? 判定の模型 : (String(道).match(/models\/([^/:]+):/) || [])[1] || '');
