@@ -143,3 +143,8 @@ test('問いの多い頼み（立ち順）は既定の模型を長く待つ。�
   assert.strictEqual(判定の問いの数(JSON.stringify({ questions: { a: {}, b: {} } })), 2);
   assert.strictEqual(判定の問いの数('こわれた'), 0);
 });
+
+test('問いの多い頼みは予備へ移らない（候補は既定の 1 つだけになる形を、判定の候補(null) で作る）', () => {
+  assert.strictEqual(判定の候補(null).length, 1);
+  assert.strictEqual(判定の候補(null)[0].模型, 判定の模型);
+});

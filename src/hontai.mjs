@@ -372,7 +372,9 @@ export default {
     const 切り替えない = !!request.headers.get('X-Kyudo-No-Chain');
     // 判定は Decision 2 から、だめなら予備の Decision 1（12/17 本人）。いつもこの順（下の 並べる で入れ替えない）
     let 候補 = 判定か
-      ? 判定の候補(切り替えない ? null : 体)
+      ? // 問いの多い頼み（立ち順）は予備の Decision 1 へ移らない（12/18：上限で 1 へ移り、測っていない模型で読んで外れが増えた。
+        // 断られたらアプリが今の読み方で読む）
+        判定の候補(切り替えない || 判定の問いの数(体の字) > 判定の大きい問い ? null : 体)
       : 候補の模型たち(
           道,
           切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
