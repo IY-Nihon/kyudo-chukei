@@ -134,3 +134,12 @@ test('判定：遅かったことを覚えない（次もまた Decision 2 か�
 test('判定：切り替えないとき（X-Kyudo-No-Chain）は予備を付けない', () => {
   assert.deepStrictEqual(判定の候補(null).map((x) => x.模型), [判定の模型]);
 });
+
+test('問いの多い頼み（立ち順）は既定の模型を長く待つ。少ない頼みは今までの 3.5 秒', async () => {
+  const { 判定の待ちを決める, 判定の問いの数, 判定の待ち, 判定の長い待ち } = await import('../src/hontai.mjs');
+  assert.strictEqual(判定の待ちを決める(1), 判定の待ち);
+  assert.strictEqual(判定の待ちを決める(40), 判定の待ち);
+  assert.strictEqual(判定の待ちを決める(41), 判定の長い待ち);
+  assert.strictEqual(判定の問いの数(JSON.stringify({ questions: { a: {}, b: {} } })), 2);
+  assert.strictEqual(判定の問いの数('こわれた'), 0);
+});
