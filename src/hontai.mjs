@@ -349,6 +349,19 @@ export default {
     const 骨 = 体 && 体.byteLength ? 体の骨(体, 骨の字の上限) : null;
     if (骨 && 骨.大きすぎ) return 答える({ error: '送る中身が大きすぎます' }, 413, 許す出どころ);
     const 体の字 = 骨 ? 骨.字 : null;
+    // 写真を預かる（判定だけ。12/18 本人「うん」：立ち順の 2 回目からは写真を送り直さない）
+    const 預け = 判定か ? request.headers.get('X-Kyudo-Azuke') || '' : '';
+    let 預けたid = '';
+    if (預け && 預け.startsWith('id:') && 体) {
+      const 写真 = await 預かりを出す(本人.sub, 預け.slice(3));
+      if (!写真) return 答える({ error: '預かった写真がありません', 預かり: 'なし' }, 409, 許す出どころ);
+      const 差した = 預かりを差す(new Uint8Array(体), 写真);
+      if (!差した) return 答える({ error: '預かった写真を入れる所がありません' }, 400, 許す出どころ);
+      体 = 差した;
+    } else if (預け === 'put' && 体) {
+      const 写真 = 写真を抜き出す(new Uint8Array(体));
+      if (写真) 預けたid = await 預かる(本人.sub, 写真).catch(() => '');
+    }
     // アプリが使わない道具（Google 検索など）と cachedContent は送らない（S3）
     const 断る訳 = 判定か ? 判定の体を確かめる(体の字) : 中継しない体か(体の字);
     if (断る訳) return 答える({ error: 断る訳 }, 400, 許す出どころ);
@@ -445,6 +458,7 @@ export default {
     const 出す頭 = new Headers(返事.headers);
     for (const [k, v] of Object.entries(CORSの頭(許す出どころ))) 出す頭.set(k, v);
     出す頭.delete('content-security-policy');
+    if (預けたid) 出す頭.set('X-Kyudo-Azuke-Id', 預けたid);
     // どの鍵で答えたかは返事に載せない（載せると、鍵の数と回し方が外から読める）。
     // 運用者は wrangler tail で見る
     // 答えの最初の塊が来るまでの時間（流し読みは先頭を見てから返すので、文字が出始めるまでの時間）
@@ -623,7 +637,8 @@ function CORSの頭(出どころ) {
     'Access-Control-Allow-Origin': 出どころ,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers':
-      'Authorization, Content-Type, x-goog-api-key, x-goog-api-client, X-Kyudo-No-Chain, X-Kyudo-Group, X-Firebase-AppCheck',
+      'Authorization, Content-Type, x-goog-api-key, x-goog-api-client, X-Kyudo-No-Chain, X-Kyudo-Group, X-Firebase-AppCheck, X-Kyudo-Azuke',
+    'Access-Control-Expose-Headers': 'X-Kyudo-Azuke-Id',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -660,8 +675,8 @@ export const 判定の予備 = 'gemini-decision-1';
 /** 既定の模型を待つ長さ（ミリ秒）。過ぎたら予備へ移る。アプリが待つのは全部で 6 秒（src/ocr/kakikata.js） */
 export const 判定の待ち = 3500;
 /** 1 回に送ってよい入力（字・写真）と問いの数。記録表の書き方は写真 1 枚・問い 1。
- *  立ち順の読み取り（アプリの src/ocr/tachijunDecision.js。12/18・今は検証環境だけ）は写真 1 枚に、名簿の人ごとに 3〜5 問（50 人で 250 問） */
-export const 判定の上限 = { 入力: 40, 問い: 400 };
+ *  立ち順の読み取り（アプリの src/ocr/tachijunDecision.js。12/18・今は検証環境だけ）は写真 1 枚に、名簿の人ごとに 8 問（1 回目。100 人で 800 問。Decision の上限は 1,000） */
+export const 判定の上限 = { 入力: 40, 問い: 1000 };
 /** 問いが多い頼み（立ち順）は既定の模型を長く待つ（大きな問いは 2〜6 秒かかり、3.5 秒で予備の 1 へ移ると、測っていない模型で読む） */
 export const 判定の大きい問い = 40;
 export const 判定の長い待ち = 20000;
@@ -1664,4 +1679,58 @@ export async function 古い控えを消す(env, 今 = Date.now()) {
     .bind(今 - 呼んだ記録の日数 * 86400000)
     .run();
   return ((甲 && 甲.meta && 甲.meta.changes) || 0) + ((乙 && 乙.meta && 乙.meta.changes) || 0);
+}
+
+
+/**
+ * 判定の写真を、同じ人の次の頼みのために 2 分だけ預かる（12/18 本人「うん」。立ち順の読み取りは 1 枚の写真に 2 回問う）。
+ * 置き場はこの場所の Cache（実体をまたいで残る。別の場所に届いた頼みは見つからず 409 になり、アプリが写真を付けて送り直す）。
+ * 鍵は人（ログインの sub）とくじの id。ほかの人は取り出せない。写真のほかは置かない
+ */
+export const 預かりの秒 = 120;
+const 預かりの道 = (人, id) => new Request(`https://azuke.kyudo.invalid/${encodeURIComponent(人 || '-')}/${id}`);
+export async function 預かる(人, 写真, 置き場 = globalThis.caches && caches.default) {
+  if (!置き場 || !写真 || !写真.length) return '';
+  const id = crypto.randomUUID();
+  await 置き場.put(
+    預かりの道(人, id),
+    new Response(写真, { headers: { 'Cache-Control': `max-age=${預かりの秒}`, 'Content-Type': 'text/plain' } })
+  );
+  return id;
+}
+export async function 預かりを出す(人, id, 置き場 = globalThis.caches && caches.default) {
+  if (!置き場 || !/^[0-9a-f-]{36}$/.test(String(id))) return null;
+  const r = await 置き場.match(預かりの道(人, id));
+  return r ? new Uint8Array(await r.arrayBuffer()) : null;
+}
+const 字のバイト = (t) => new TextEncoder().encode(t);
+function 探す(体, 目, 始め = 0) {
+  outer: for (let i = 始め; i <= 体.length - 目.length; i++) {
+    for (let j = 0; j < 目.length; j++) if (体[i + j] !== 目[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+/** 体（JSON のバイト）から最初の "data":"…" の中身（写真の base64）を抜き出す。字にほどかない */
+export function 写真を抜き出す(体) {
+  const 目 = 字のバイト('"data":"');
+  const i = 探す(体, 目);
+  if (i < 0) return null;
+  const 始 = i + 目.length;
+  const 終 = 体.indexOf(0x22, 始);
+  return 終 > 始 ? 体.slice(始, 終) : null;
+}
+/** 体の "data":"@azuke" を、預かった写真に差し替えた新しいバイトを返す（無ければ null） */
+export function 預かりを差す(体, 写真) {
+  const 目 = 字のバイト('"data":"@azuke"');
+  const i = 探す(体, 目);
+  if (i < 0) return null;
+  const 頭 = 字のバイト('"data":"');
+  const 出 = new Uint8Array(体.length - 目.length + 頭.length + 写真.length + 1);
+  出.set(体.subarray(0, i), 0);
+  出.set(頭, i);
+  出.set(写真, i + 頭.length);
+  出[i + 頭.length + 写真.length] = 0x22;
+  出.set(体.subarray(i + 目.length), i + 頭.length + 写真.length + 1);
+  return 出;
 }
