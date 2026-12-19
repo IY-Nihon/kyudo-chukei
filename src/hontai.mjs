@@ -51,6 +51,7 @@ import { 自分の記録を返す } from './jibun.mjs';
 import { 一日の枠に収まるか, 古い一日の数を消す } from './ichinichi.mjs';
 import { 期限を延ばす } from './enchou.mjs';
 import { 古い証を消す } from './akashi.mjs';
+import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
 
 const 公開鍵の場所 =
@@ -398,6 +399,24 @@ export default {
       const [答え, 遅い表] = await 模型の約束;
       候補 = 並べる(候補, 答え, 遅い表);
     } else 模型の約束.catch(() => {});
+    // 判定は順番待ち（src/junban.mjs。12/19 本人）。鍵ごとの直近 1 分の量を数え、空きのある鍵を押さえて送る。
+    // どの鍵も埋まっていれば、待つ長さ（ミリ秒）を付けて 429 を返す（アプリが待って送り直すか、今の読み方へ替える）
+    const 順番 = 判定か ? 順番の口(env) : null;
+    const 判定の上限 = Number(env.DECISION_TPM) > 0 ? Number(env.DECISION_TPM) : 既定の1分の上限;
+    let 押さえ = null;
+    if (順番) {
+      押さえ = await 順番.押さえる({
+        見込み: 見込みを出す(体の字),
+        鍵の数: 鍵たち.length,
+        上限: 判定の上限,
+        始めの鍵: 始めの鍵を選ぶ(鍵たち.length),
+        id: crypto.randomUUID(),
+      });
+      if (押さえ && 押さえ.待ち > 0) {
+        console.log(`判定の順番待ち ${押さえ.待ち}ms`);
+        return 答える({ error: 'AI が混み合っています。順番を待ってください', 待ち: 押さえ.待ち }, 429, 許す出どころ);
+      }
+    }
     const 前ぶれ = 送り始め - 受けた時刻;
     // 上流へ送る前に「受けた」行を書く（状態 0）。答えが来たらその行に結果を書き足す。待っている途中で使う人が
     // 閉じると実体ごと止まり、前は答えのあとに書いていたので、いちばん遅かった呼び出しほど記録に残らなかった
@@ -426,7 +445,7 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
-      始めの鍵: 始めの鍵を選ぶ(鍵たち.length),
+      始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',
       method: request.method,
       体,
@@ -454,6 +473,22 @@ export default {
       return 答える({ error: 'Gemini につながりませんでした', 訳: 送り.訳 }, 502, 許す出どころ);
     }
     const { 返事, 使った, 使った模型, 混んだ } = 送り;
+    // 順番待ちの数を直す：答えたら実際の量（usage）と使った鍵へ。どの鍵も断った（429）なら押さえた鍵は埋まった
+    if (順番 && 押さえ && Number.isInteger(押さえ.鍵)) {
+      if (返事 && 返事.status === 429) 待たずに(順番.埋まった({ 鍵: 押さえ.鍵, 上限: 判定の上限 }));
+      else if (返事 && 返事.ok)
+        待たずに(
+          返事
+            .clone()
+            .json()
+            .then((j) => {
+              const 量 = Number(j && j.usage && j.usage.total_tokens);
+              return 順番.直す({ 鍵: 押さえ.鍵, id: 押さえ.id, 量, 使った鍵: 使った });
+            })
+            .catch(() => {})
+        );
+      if (返事 && 返事.ok && 使った !== 押さえ.鍵) 待たずに(順番.埋まった({ 鍵: 押さえ.鍵, 上限: 判定の上限 }));
+    }
     // そのまま返す（流し読み（SSE）もこのままで通る）
     const 出す頭 = new Headers(返事.headers);
     for (const [k, v] of Object.entries(CORSの頭(許す出どころ))) 出す頭.set(k, v);

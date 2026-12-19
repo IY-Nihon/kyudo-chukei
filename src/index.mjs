@@ -7,3 +7,5 @@
  * 検査は src/hontai.mjs から名前付きで読む。
  */
 export { default } from './hontai.mjs';
+// 判定の順番待ち（Durable Object。wrangler.toml の durable_objects。12/19）。クラスは入口から名前付きで出す決まり
+export { Junban } from './junban.mjs';
