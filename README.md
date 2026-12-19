@@ -7,6 +7,7 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 - 配り先: https://kyudo-gemini-chukei.kyudo-chukei.workers.dev
 - アプリ側の出入口: `kyudoscoremanager_app/src/geminiChukei.js`
 - 受ける道: `GET /v1beta/models`、`POST /v1beta/models/{model}:generateContent`（`streamGenerateContent?alt=sse` も）、`POST /v1beta/decisions`（Gemini Decision。頼めるのは `gemini-decision-2` だけ。小さい頼み（問い 40 未満）は、3.5 秒で答えない・混んでいる・上限のとき中継が `gemini-decision-1` に送り直す。問い 40 以上の大きい頼みは送り直さず、20 秒まで待つ。入力は 40・問いは 1,000 まで。`X-Kyudo-Azuke: put` を付けると写真を 2 分だけ預かって `X-Kyudo-Azuke-Id` を返し、次の頼みは写真の代わりに `"@azuke"` と `X-Kyudo-Azuke: id:<id>` で送れる（無ければ 409）。2026-12-19）。
+  判定は順番待ち（`src/junban-keisan.mjs`・Durable Object `Junban`）：鍵ごとに直近 1 分に使ったトークンを数え（上限は `DECISION_TPM`、既定 50,000＝無料枠）、空きのある鍵を押さえて送る。どの鍵も埋まっていれば `{"待ち": ミリ秒}` の 429 を返し、アプリは 1 枚で合計 90 秒まで待って送り直す（2026-12-19）。
   検証用（`--env stg`）だけ、試すための模型（gemini-4-helium・gemini-helium・3.5 lite・argon・carbon・neon）も通す。argon は Google に無く（404）、carbon・neon は無料枠では使えない（2026-12-19）。
   ほかに `/hozon`（改善のための保存）・`/kojin`（部員のログイン）・`/kanri`（管理者の合言葉）・`/jibun`（部員（自分）の記録）・
   `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/health`。道ごとの説明は `src/hontai.mjs` の頭（`src/index.mjs` は入口だけ）
