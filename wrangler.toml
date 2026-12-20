@@ -19,6 +19,9 @@ FIREBASE_PROJECT_IDS = "kyudoscoremanager"
 ALLOWED_ORIGINS = "https://kyudoscoremanager.web.app,https://kyudoscoremanager.firebaseapp.com"
 # 呼んでよい模型
 # 2026-11-20：gemini-4-hydrogen を足した（AI チャットの連鎖の最後の頼み。無料枠で答える。Neon は無料枠 0 なので入れない）
+# 有料の鍵（秘密の GEMINI_PAID_KEYS・, 区切り）だけで呼ぶ模型。ほかの模型は無料の鍵（GEMINI_API_KEYS）のまま。
+# 有料の鍵が無ければ今までどおり（2026-12-20 本人「2,3」：helium の無料枠は 1 プロジェクト 1 日 20 回）
+PAID_MODELS = "gemini-4-helium,gemini-helium"
 # 12/20 本人「本番のでヘリウムをもっと測って」：helium を通す（切り替えの順 MODEL_CHAIN には入れない＝利用者の読み取りは変わらない）
 ALLOWED_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite,gemini-1.5-flash,gemini-4-hydrogen,gemini-4-helium,gemini-helium"
 # 模型の切り替えの並び。使う模型が混んでいる・上限・無いときは、要求した模型のあと、この並びの残りを順に試す。

@@ -445,6 +445,8 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
+      有料の鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+      有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
       始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',
       method: request.method,
@@ -816,12 +818,15 @@ export async function 上流へ送る(注文) {
     // さっき打ち切ったばかりの模型も飛ばす（最後の模型は試す）
     if (!最後の模型 && 候補[順].模型 && (遅い模型.get(遅いの鍵(候補[順].模型)) || 0) > Date.now()) continue;
     const 今のURL = 上流 + 候補[順].道 + search;
+    // 有料の鍵（GEMINI_PAID_KEYS）は、決めた模型（PAID_MODELS）だけで使う。ほかの模型は無料の鍵のまま（2026-12-20 本人「2,3」）
+    const 有料で = (注文.有料の模型 || []).includes(候補[順].模型) && (注文.有料の鍵たち || []).length > 0;
+    const 並び = 有料で ? 注文.有料の鍵たち : 鍵たち;
     let 鍵を替えた = 0;
     混んだ = 0;
     let 次の模型へ = false;
     for (;;) {
       const 頭 = new Headers();
-      頭.set('x-goog-api-key', 鍵たち[番]);
+      頭.set('x-goog-api-key', 並び[番 % 並び.length]);
       if (種) 頭.set('Content-Type', 種);
       if (依頼者) 頭.set('x-goog-api-client', 依頼者);
       // 上限を過ぎたら打ち切る。次の模型があれば次へ。最後の模型は 1 回の上限（95 秒）で打ち切って「締め切り」の 503 を返す
@@ -898,7 +903,7 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
-      if (訳 === '鍵' && 鍵を替えた < 鍵たち.length - 1) 鍵を替えた++;
+      if (訳 === '鍵' && 鍵を替えた < 並び.length - 1) 鍵を替えた++;
       // 混んでいる：次の模型があれば待たずに移る。最後の模型なら、待って送り直す
       else if (訳 === '混み' && !最後の模型) 次の模型へ = true;
       else if (訳 === '混み' && 混んだ < 混みの待ち.length) await 待つ(混みの待ち[混んだ++]);
