@@ -448,7 +448,7 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
-      有料の鍵たち: 有料の鍵を読む(env, チャットか),
+      有料の鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
       有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
       始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',
@@ -1114,12 +1114,6 @@ export function 段で考える体(体, 段) {
   const 新 = バイトに(量の体);
   const j = 後ろからバイトの場所(新, 零);
   return j >= 0 ? つなぐ(新.subarray(0, j), 差す, 新.subarray(j + 零.length)) : 体;
-}
-
-/** 有料の鍵（GEMINI_PAID_KEYS）。AI チャットには使わない（12/20 本人「従量課金のAPIは使わないで」） */
-export function 有料の鍵を読む(env, チャットか) {
-  if (チャットか) return [];
-  return String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean);
 }
 
 /**

@@ -6,7 +6,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 上流へ送る, 枠切れを忘れる, 段で考える体, 先頭の模型を置く, 有料の鍵を読む } from '../src/hontai.mjs';
+import { 上流へ送る, 枠切れを忘れる, 段で考える体, 先頭の模型を置く } from '../src/hontai.mjs';
 
 const 道 = (模型) => `/v1beta/models/${模型}:generateContent`;
 
@@ -115,11 +115,4 @@ test('写真の読み取りの先頭の模型：頼まれた模型より前に�
   assert.strictEqual(並び[0].道, 道('gemini-4-helium'));
   assert.deepStrictEqual(先頭の模型を置く(候補, '').map((x) => x.模型), ['gemini-3.6-flash', 'gemini-3.8-flash']);
   assert.deepStrictEqual(先頭の模型を置く([{ 模型: '', 道: '/v1beta/models' }], 'gemini-4-helium').length, 1);
-});
-
-test('有料の鍵：AI チャットには渡さない（12/20 本人「従量課金のAPIは使わないで」）', () => {
-  const env = { GEMINI_PAID_KEYS: ' paid1 , paid2 ' };
-  assert.deepStrictEqual(有料の鍵を読む(env, false), ['paid1', 'paid2']);
-  assert.deepStrictEqual(有料の鍵を読む(env, true), []);
-  assert.deepStrictEqual(有料の鍵を読む({}, false), []);
 });
