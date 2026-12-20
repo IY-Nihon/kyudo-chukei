@@ -39,7 +39,11 @@ ALLOWED_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-
 # 2026-12-05：3.5 は Google が 3.6 に回して答え、1 日の回数も 3.6 と同じ枠（429 の quota の model が 3.6）。3.7 も 3.8 に回る。
 #   つまり並びの「3.5」は「3.6 をもう一度」、「3.7」は「3.8 をもう一度」。外す案を比べた（12/5）：回数切れの日は 429 が 3 回増えるだけで速さの差は無く、
 #   3.6 を打ち切ったあとの 2 回目が本番の 30 日で 14 回答えていたので残す。Google が回すのをやめたら、そのまま本物の 3.5・3.7 になる
-MODEL_CHAIN = "gemini-3.6-flash,gemini-4-hydrogen,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
+# 2026-12-20 本人「helium を先にする順にして」：写真の読み取りは helium（考える量 low）→ 3.6 → 3.8。helium は頼まれた模型より前（MODEL_CHAIN_FIRST）。
+#   12/20 の本番で hydrogen は 503 で 0/15（1〜2 分待って次へ移っていた）、3.5・3.7 は 3.6・3.8 に回るので外した。
+#   helium の板 15 枚：low 94.3%・中央 6.7 秒（3.6 は 98.6%・33.5 秒だが 15 枚中 13 枚しか返らなかった）
+MODEL_CHAIN_FIRST = "gemini-4-helium"
+MODEL_CHAIN = "gemini-3.6-flash,gemini-3.8-flash"
 MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
 # App Check の印（X-Firebase-AppCheck）の扱い。log … 確かめて数えるだけ（呼んだ記録の appcheck）。enforce … 無い・正しくないものを断る。
 # 中継の記録で印の無い呼び出しが減ってから enforce にする（README の「App Check」）
@@ -149,7 +153,11 @@ FIREBASE_PROJECT_IDS = "kyudoscoremanager-stg"
 ALLOWED_ORIGINS = "https://kyudoscoremanager-stg.web.app,https://kyudoscoremanager-stg.firebaseapp.com,http://localhost:8090,http://localhost:8091,http://127.0.0.1:8090,http://127.0.0.1:8091,http://localhost:8081"
 # 12/19 本人「検証のやつで新しいGeminiのモデルheiumが使えるか」「他の全モデルの細かい能力テスト」：検証用だけ helium・3.5 lite・argon・carbon・neon も通す（本番は通さない）
 ALLOWED_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite,gemini-1.5-flash,gemini-4-hydrogen,gemini-4-helium,gemini-helium,gemini-3.5-flash-lite,gemini-4-argon,gemini-4-carbon,gemini-4-neon"
-MODEL_CHAIN = "gemini-3.6-flash,gemini-4-hydrogen,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
+# 2026-12-20 本人「helium を先にする順にして」：写真の読み取りは helium（考える量 low）→ 3.6 → 3.8。helium は頼まれた模型より前（MODEL_CHAIN_FIRST）。
+#   12/20 の本番で hydrogen は 503 で 0/15（1〜2 分待って次へ移っていた）、3.5・3.7 は 3.6・3.8 に回るので外した。
+#   helium の板 15 枚：low 94.3%・中央 6.7 秒（3.6 は 98.6%・33.5 秒だが 15 枚中 13 枚しか返らなかった）
+MODEL_CHAIN_FIRST = "gemini-4-helium"
+MODEL_CHAIN = "gemini-3.6-flash,gemini-3.8-flash"
 MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
 APPCHECK_MODE = "enforce"
 # 検証環境の束には App Check の鍵を入れていない

@@ -399,6 +399,9 @@ export default {
       const [答え, 遅い表] = await 模型の約束;
       候補 = 並べる(候補, 答え, 遅い表);
     } else 模型の約束.catch(() => {});
+    // 写真の読み取り（チャット・判定でなく、模型を固定しない頼み）は、MODEL_CHAIN_FIRST の模型を頼まれた模型より前に置く。
+    // 直近に答えた模型を先に回す（並べる）より前（12/20 本人「helium を先にする順にして」）
+    if (!判定か && !チャットか && !切り替えない && 候補.length > 1) 候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
     // 判定は順番待ち（src/junban.mjs。12/19 本人）。鍵ごとの直近 1 分の量を数え、空きのある鍵を押さえて送る。
     // どの鍵も埋まっていれば、待つ長さ（ミリ秒）を付けて 429 を返す（アプリが待って送り直すか、今の読み方へ替える）
     const 順番 = 判定か ? 順番の口(env) : null;
@@ -627,7 +630,8 @@ function 鍵の一覧(env) {
  * @returns {Promise<'鍵'|'混み'|null>}
  */
 export async function 送り直す訳(返事) {
-  if (返事.status === 429 || 返事.status === 403 || 返事.status === 401) return '鍵';
+  // 402 … 有料の鍵の前払いが尽きた（12/20）
+  if (返事.status === 429 || 返事.status === 403 || 返事.status === 401 || 返事.status === 402) return '鍵';
   // 500・502・504 も上流の一時の不調として、混み（503）と同じに扱う（次の模型へ。最後の模型なら待って送り直す。
   // 12/3 本人 ⑥。前は 503 だけで、500 などはそのままアプリへ返していた）
   if (返事.status === 503 || 返事.status === 500 || 返事.status === 502 || 返事.status === 504) return '混み';
@@ -819,14 +823,18 @@ export async function 上流へ送る(注文) {
     if (!最後の模型 && 候補[順].模型 && (遅い模型.get(遅いの鍵(候補[順].模型)) || 0) > Date.now()) continue;
     const 今のURL = 上流 + 候補[順].道 + search;
     // 有料の鍵（GEMINI_PAID_KEYS）は、決めた模型（PAID_MODELS）だけで使う。ほかの模型は無料の鍵のまま（2026-12-20 本人「2,3」）
+    // その模型も、無料の鍵（今の番から一巡）を先に試し、有料の鍵は最後（12/20 本人「先に他のAPIのヘリウムを使って、最後に従量課金のAPI」）
     const 有料で = (注文.有料の模型 || []).includes(候補[順].模型) && (注文.有料の鍵たち || []).length > 0;
-    const 並び = 有料で ? 注文.有料の鍵たち : 鍵たち;
+    const 並び = 有料で
+      ? [...鍵たち.map((_, i) => 鍵たち[(番 + i) % 鍵たち.length]), ...注文.有料の鍵たち]
+      : null;
+    let 位置 = 0;
     let 鍵を替えた = 0;
     混んだ = 0;
     let 次の模型へ = false;
     for (;;) {
       const 頭 = new Headers();
-      頭.set('x-goog-api-key', 並び[番 % 並び.length]);
+      頭.set('x-goog-api-key', 並び ? 並び[位置] : 鍵たち[番]);
       if (種) 頭.set('Content-Type', 種);
       if (依頼者) 頭.set('x-goog-api-client', 依頼者);
       // 上限を過ぎたら打ち切る。次の模型があれば次へ。最後の模型は 1 回の上限（95 秒）で打ち切って「締め切り」の 503 を返す
@@ -855,6 +863,8 @@ export async function 上流へ送る(注文) {
           body: (切り替えの体[順] ??=
             候補[順].体を作る
               ? 候補[順].体を作る()
+              : 段で考える模型[候補[順].模型]
+              ? 段で考える体(体, 段で考える模型[候補[順].模型])
               : 候補[順].模型 !== 頼んだ模型
               ? チャットの考えを絞る(考えない体(体, 候補[順].道, 骨の字), 候補[順].模型, 候補[順].道)
               : チャットの考えを絞る(体, 候補[順].模型, 候補[順].道)),
@@ -903,7 +913,7 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
-      if (訳 === '鍵' && 鍵を替えた < 並び.length - 1) 鍵を替えた++;
+      if (訳 === '鍵' && 鍵を替えた < (並び || 鍵たち).length - 1) 鍵を替えた++;
       // 混んでいる：次の模型があれば待たずに移る。最後の模型なら、待って送り直す
       else if (訳 === '混み' && !最後の模型) 次の模型へ = true;
       else if (訳 === '混み' && 混んだ < 混みの待ち.length) await 待つ(混みの待ち[混んだ++]);
@@ -914,7 +924,8 @@ export async function 上流へ送る(注文) {
       } else break;
       // 使わない返事の体は捨てる（つなぎっぱなしにしない）
       if (返事.body) await 返事.body.cancel().catch(() => {});
-      番 = (番 + 1) % 鍵たち.length;
+      if (並び) 位置++;
+      else 番 = (番 + 1) % 鍵たち.length;
       if (次の模型へ) break;
     }
     if (!次の模型へ) break;
@@ -1079,6 +1090,40 @@ export function 考えない体(体, 道, 骨の字) {
       return 体;
   }
   return 考える量を差す(体, 0);
+}
+
+/**
+ * 考える量を段（thinkingLevel）で決める模型。写真の読み取りで先頭に置く helium は low（12/20 本番の板 15 枚：
+ * low 94.3%・中央 6.7 秒、minimal 93.2%・4.0 秒、medium 94.3%・12.4 秒、high 91.6%・31.6 秒）
+ */
+export const 段で考える模型 = { 'gemini-4-helium': 'low', 'gemini-helium': 'low' };
+
+/**
+ * 段で考える模型へ送る体。アプリの「考える量 0」（thinkingBudget 0）は段に替え、thinkingConfig が無ければ段を足す。
+ * 頼んだ人がほかの量を決めているときは替えない。写真の base64 はなめない（後ろから探す）
+ */
+export function 段で考える体(体, 段) {
+  if (!体 || !体.byteLength) return 体;
+  const 元 = バイトに(体);
+  const 零 = new TextEncoder().encode('"thinkingConfig":{"thinkingBudget":0}');
+  const i = 後ろからバイトの場所(元, 零);
+  const 差す = `"thinkingConfig":{"thinkingLevel":"${段}"}`;
+  if (i >= 0) return つなぐ(元.subarray(0, i), 差す, 元.subarray(i + 零.length));
+  if (体の骨(体).字.indexOf('"thinkingConfig":') >= 0) return 体;
+  const 量の体 = 考える量を差す(体, 0);
+  const 新 = バイトに(量の体);
+  const j = 後ろからバイトの場所(新, 零);
+  return j >= 0 ? つなぐ(新.subarray(0, j), 差す, 新.subarray(j + 零.length)) : 体;
+}
+
+/**
+ * 写真の読み取りで、頼まれた模型より前に試す模型（MODEL_CHAIN_FIRST）を置く。模型を含まない道はそのまま
+ * （12/20 本人「helium を先にする順にして」）
+ */
+export function 先頭の模型を置く(候補, 先頭) {
+  if (!先頭 || !候補.length || !候補[0].模型) return 候補;
+  const 道 = 候補[0].道.replace('/models/' + 候補[0].模型 + ':', '/models/' + 先頭 + ':');
+  return [{ 模型: 先頭, 道 }, ...候補.filter((x) => x.模型 !== 先頭)];
 }
 
 /** 体の generationConfig に thinkingConfig（考える量）をバイトのまま差し込む。差せない形ならそのまま返す */
