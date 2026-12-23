@@ -228,3 +228,15 @@ test('1 分の上限 → 混み → 1 日の上限 の順でも、1 分のほう
   assert.match(await r.返事.text(), /PerMinute/);
   assert.ok(!r.送った.some((x) => x.includes('paid')));
 });
+
+test('枠切れの鍵を 2 度数えない：混んでいるだけの鍵が残っていれば有料に進まず、枠切れの鍵にも送り直さない（12/24）', async () => {
+  const r = await 流す(async (c, 鍵) => (鍵 === 'k1' ? 誤り(503) : 上限の返事('Day')), {
+    候補: 候補.slice(0, 1),
+    鍵たち: ['k0', 'k1'],
+    始めの鍵: 0,
+    有料,
+  });
+  assert.equal(r.返事.status, 503);
+  assert.ok(!r.送った.some((x) => x.includes('paid')));
+  assert.equal(r.送った.filter((x) => x.includes('k0')).length, 1);
+});
