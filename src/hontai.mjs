@@ -515,7 +515,9 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
-      有料の鍵たち: String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+      // 運営者がチャットの順に PAID_MODELS の模型を足しても、有料の鍵では聞かない（この道は、有料の 1 日の回数を数えない）
+      有料の鍵たち:
+        チャットか && 決めた ? [] : String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
       有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
       始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',

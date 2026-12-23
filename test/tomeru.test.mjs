@@ -216,6 +216,33 @@ test('2 つ同時に聞く形：有料の鍵を使わないと決めたら、無
   assert.deepEqual(await 有料で(true), []);
 });
 
+test('2 つ同時に聞く形：チャットで有料の鍵を使う 1 日の回数も変えられる', async () => {
+  const 使った回数 = async (有料) => {
+    const 場 = await 中継を立てる({
+      vars: 同時,
+      上流: ({ 鍵, 種 }) => (鍵 === 'paid1' ? 答え(種) : 断り(429, 'quota')),
+    });
+    if (有料) 場.決める('上限', { 有料 });
+    for (let i = 0; i < 3; i++) await 場.チャット();
+    return 場.送った.filter((x) => x.鍵 === 'paid1').length;
+  };
+  assert.equal(await 使った回数(null), 3, 'いつもは 30 回まで');
+  assert.equal(await 使った回数(2), 2);
+});
+
+test('決めた順（チャット）：有料の鍵で使う模型を足しても、有料の鍵では聞かない（この道は 1 日の回数を数えない）', async () => {
+  const 場 = await 中継を立てる({ 上流: 上限切れ });
+  場.決める('順', { チャット: ['gemini-4-helium', 'gemini-3.6-flash'], 写真: ['gemini-4-helium'] });
+  const heliumの鍵 = () => 場.送った.filter((x) => x.模型 === 'gemini-4-helium').map((x) => x.鍵);
+  await 場.チャット();
+  assert.deepEqual(heliumの鍵().sort(), ['free1', 'free2', 'free3']);
+  await 場.写真();
+  assert.ok(heliumの鍵().includes('paid1'), '写真は今までどおり');
+  const 決めない = await 中継を立てる({ 上流: 上限切れ });
+  await 決めない.チャット({ 模型: 'gemini-4-helium', 頭: { 'X-Kyudo-No-Chain': '1' } });
+  assert.equal(決めない.送った.at(-1).鍵, 'paid1', '順を決めていない名指し（測り）は今までどおり');
+});
+
 test('設定が読めなくても、AI は今までどおり答える', async () => {
   const 場 = await 中継を立てる({ 上流: 全部だめ });
   場.D1.生.exec('DROP TABLE unei_settei');

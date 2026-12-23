@@ -14,11 +14,11 @@
  *   止め     { チャット: {まで}|null, 写真: {まで}|null }                 止めている AI
  *   お知らせ [{ id, at, 題, 点: [字] }]                                  アプリの「お知らせ」の窓に混ぜるもの
  *   順       { チャット: [模型]|null, 写真: [模型]|null }                 試す順。先頭から
- *   上限     { 人, 団体 }                                                 1 日の回数（src/ichinichi.mjs）
+ *   上限     { 人, 団体, 有料 }                                           1 日の回数（src/ichinichi.mjs）。有料はチャットだけ
  *   有料     { 使わない: true }                                           有料の鍵を使わない
  *   既定     中継が自分で書く（既定の値）。いつもの順と上限・鍵の本数を、設定する側から見えるように
  */
-import { 上限を読む, 既定の一日の上限 } from './ichinichi.mjs';
+import { 上限を読む, 既定の一日の上限, 既定の有料の上限 } from './ichinichi.mjs';
 
 /** 実体の中で控える長さ。変えてから効くまでの長さでもある */
 const 控える長さ = 60 * 1000;
@@ -34,7 +34,7 @@ const 何もない = () => ({
   止め: { チャット: null, 写真: null },
   お知らせ: [],
   順: { チャット: null, 写真: null },
-  上限: { 人: null, 団体: null },
+  上限: { 人: null, 団体: null, 有料: null },
   有料を使わない: false,
 });
 
@@ -74,6 +74,7 @@ export function 既定の値(env) {
     // チャットで同時に聞く模型（src/douji.mjs。空なら 1 つずつ順に）と、そのとき無料の鍵が尽きたら有料の鍵で聞く模型
     同時: 並びにする(env.CHAT_DOUJI),
     チャットの有料: String(env.CHAT_PAID_MODEL || '').trim(),
+    有料の上限: 上限を読む(env.CHAT_PAID_DAILY, 既定の有料の上限),
   };
 }
 
@@ -114,7 +115,7 @@ function 整える(行たち, env) {
     }
   }
   if (物か(上限))
-    for (const 何 of ['人', '団体'])
+    for (const 何 of ['人', '団体', '有料'])
       if (Number.isInteger(上限[何]) && 上限[何] >= 1 && 上限[何] <= 100000) 出.上限[何] = 上限[何];
   出.有料を使わない = 物か(有料) && 有料.使わない === true;
   return 出;
@@ -171,6 +172,7 @@ export function 効く環境(env, { 上限, 有料を使わない }) {
   const 替える = {
     ...(上限.人 && { DAILY_PERSON: 上限.人 }),
     ...(上限.団体 && { DAILY_GROUP: 上限.団体 }),
+    ...(上限.有料 && { CHAT_PAID_DAILY: 上限.有料 }),
     ...(有料を使わない && { GEMINI_PAID_KEYS: '' }),
   };
   return Object.create(env, Object.getOwnPropertyDescriptors(替える));
