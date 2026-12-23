@@ -168,6 +168,11 @@ MODEL_CHAIN = "gemini-3.6-flash,gemini-3.8-flash"
 MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
 # AI チャットで同時に聞く模型（src/douji.mjs。2026-12-24 本人「うん」）。先に答え始めたほうを使う。本番には置いていない（置かなければ上の並びを順に）
 CHAT_DOUJI = "gemini-4-hydrogen,gemini-3.6-flash"
+# 上の模型の無料の鍵が全部枠切れ・断りのときだけ、有料の鍵（秘密の GEMINI_PAID_KEYS）で聞く模型と、1 日に送ってよい回数
+# （2026-12-24 本人「うん」）。3.5 flash lite は安いが、記録を調べずに数字を作ったので使わない（15 問中 2 問）。
+# 検証用の中継には有料の鍵を置いていないので、置くまでは無料の鍵の返事（今日の上限）のまま
+CHAT_PAID_MODEL = "gemini-4-helium"
+CHAT_PAID_DAILY = "30"
 APPCHECK_MODE = "enforce"
 # 検証環境の束には App Check の鍵を入れていない
 APPCHECK_SKIP_PROJECTS = "kyudoscoremanager-stg"
