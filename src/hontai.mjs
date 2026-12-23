@@ -44,6 +44,7 @@
  *   （1.5・3 秒の 2 回では足りず、配信した日にまた 503 が使う人まで届いた。2026-09-20）
  */
 
+import { 同時に送る, 断られた鍵を書く } from './douji.mjs';
 import { 保存を受ける, 古い保存を消す, 文の上限 } from './hozon.mjs';
 import { 部員を確かめる } from './kojin.mjs';
 import { 管理者を確かめる } from './kanri.mjs';
@@ -443,7 +444,31 @@ export default {
           .catch((e) => console.warn(書けないとき, e))
       );
     };
-    const 送り = await 上流へ送る({
+    // AI チャットは、CHAT_DOUJI があれば 2 つの模型に同時に聞く（src/douji.mjs。2026-12-24 本人。いまは検証環境だけ）
+    const 同時の候補 =
+      チャットか && !切り替えない && env.CHAT_DOUJI ? 候補の模型たち(道, String(env.CHAT_DOUJI), true) : [];
+    const 送り = 同時の候補.length > 1
+      ? await 同時に送る({
+          候補: 同時の候補,
+          鍵たち,
+          始めの鍵: 始めの鍵を選ぶ(鍵たち.length),
+          送り直す訳,
+          締め切りの返事,
+          断られた鍵: (番, 返り) => 待たずに(断られた鍵を書く(env, 番, 返り).catch(() => {})),
+          一回送る: async (一つ, 鍵, signal) => {
+            const 頭 = new Headers({ 'x-goog-api-key': 鍵 });
+            if (種) 頭.set('Content-Type', 種);
+            if (依頼者) 頭.set('x-goog-api-client', 依頼者);
+            const 返り = await fetch(上流 + 一つ.道 + (url.search || ''), {
+              method: request.method,
+              headers: 頭,
+              signal,
+              body: チャットの考えを絞る(体, 一つ.模型, 一つ.道),
+            });
+            return 流れの先頭を見る(返り, 一つ.道);
+          },
+        })
+      : await 上流へ送る({
       候補,
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,

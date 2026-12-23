@@ -159,6 +159,8 @@ ALLOWED_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-
 MODEL_CHAIN_FIRST = "gemini-4-helium"
 MODEL_CHAIN = "gemini-3.6-flash,gemini-3.8-flash"
 MODEL_CHAIN_STREAM = "gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash"
+# AI チャットで同時に聞く模型（src/douji.mjs。2026-12-24 本人「うん」）。先に答え始めたほうを使う。本番には置いていない（置かなければ上の並びを順に）
+CHAT_DOUJI = "gemini-4-hydrogen,gemini-3.6-flash"
 APPCHECK_MODE = "enforce"
 # 検証環境の束には App Check の鍵を入れていない
 APPCHECK_SKIP_PROJECTS = "kyudoscoremanager-stg"
