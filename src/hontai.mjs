@@ -1006,6 +1006,8 @@ export async function 見回る(env, 道具 = {}) {
   const 送る = 道具.fetch || fetch;
   const 鍵たち = 鍵の一覧(env);
   if (!鍵たち.length || !env || !env.KAIZEN_DB) return { 見回った: false, 訳: '鍵か D1 が無い' };
+  // 同時に聞く形（CHAT_DOUJI）では模型の並びを使わないので、見回っても無料枠が減るだけ（2026-12-24）
+  if (env.CHAT_DOUJI) return { 見回った: false, 訳: '同時に聞く' };
   const 種 = '流し読み';
   const 答え = await 直近の答え(env, 種, 今());
   if (答え.模型 && 今() - 答え.時 < 見回りの間) return { 見回った: false, 訳: '使われている' };
