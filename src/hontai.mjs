@@ -44,7 +44,7 @@
  *   （1.5・3 秒の 2 回では足りず、配信した日にまた 503 が使う人まで届いた。2026-09-20）
  */
 
-import { 同時に送る, 断られた鍵を書く } from './douji.mjs';
+import { 同時に送る, 分の上限か, 断られた鍵を書く } from './douji.mjs';
 import { 保存を受ける, 古い保存を消す, 文の上限 } from './hozon.mjs';
 import { 部員を確かめる } from './kojin.mjs';
 import { 管理者を確かめる } from './kanri.mjs';
@@ -852,6 +852,8 @@ export async function 上流へ送る(注文) {
   // 枠切れ（429）の返事。最後に当たったのが断られる鍵（403）でも、使う人には枠切れと伝える（12/24：無料枠の使えない
   // 鍵が混ざり、アプリが「ログインしている人だけが使えます」と誤って出した）
   let 枠切れの返事 = null;
+  // その返事が 1 分あたりの上限か（1 日の上限の鍵と混ざったら、待てば戻るほうを伝える。src/douji.mjs の 分の上限か）
+  let 枠切れは分 = false;
   for (let 順 = 0; 順 < 候補.length; 順++) {
     const 最後の模型 = 順 === 候補.length - 1;
     使った模型 = 候補[順].模型;
@@ -951,11 +953,15 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
-      if (返事 && 返事.status === 429 && !枠切れの返事)
-        枠切れの返事 = new Response(await 返事.clone().text().catch(() => ''), {
-          status: 429,
-          headers: { 'Content-Type': 'application/json' },
-        });
+      if (返事 && 返事.status === 429 && !枠切れは分) {
+        const 分 = await 分の上限か(返事);
+        if (!枠切れの返事 || 分)
+          枠切れの返事 = new Response(await 返事.clone().text().catch(() => ''), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        枠切れは分 = 分;
+      }
       if (訳 === '鍵' && 鍵を替えた < (並び || 鍵たち).length - 1) 鍵を替えた++;
       // 混んでいる：次の模型があれば待たずに移る。最後の模型なら、待って送り直す
       else if (訳 === '混み' && !最後の模型) 次の模型へ = true;
@@ -975,7 +981,8 @@ export async function 上流へ送る(注文) {
   }
   // 一回の上限で打ち切った返事は体を捨てている（または返事が無い）ので、混雑と同じ形の 503 を作って返す
   if (締め切りを過ぎた) 返事 = 締め切りの返事();
-  else if (枠切れの返事 && 返事 && (返事.status === 403 || 返事.status === 401)) 返事 = 枠切れの返事;
+  else if (枠切れの返事 && 返事 && (返事.status === 403 || 返事.status === 401 || (枠切れは分 && 返事.status === 429)))
+    返事 = 枠切れの返事;
   return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた };
 }
 

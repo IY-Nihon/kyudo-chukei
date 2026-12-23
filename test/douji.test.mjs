@@ -175,3 +175,48 @@ test('有料の鍵が混んでいるときの送り直しも 1 回ずつ数え�
   assert.equal(r.送った.filter((x) => x.includes('paid')).length, 3);
   assert.equal(数, 3);
 });
+
+const 上限の返事 = (種) =>
+  new Response(
+    JSON.stringify({
+      error: {
+        code: 429,
+        status: 'RESOURCE_EXHAUSTED',
+        details: [
+          { violations: [{ quotaId: `GenerateRequestsPer${種}PerProjectPerModel-FreeTier` }] },
+          ...(種 === 'Minute' ? [{ retryDelay: '20s' }] : []),
+        ],
+      },
+    }),
+    { status: 429 }
+  );
+test('1 日と 1 分の上限が混ざったら、どの順でも 1 分のほうを返し、有料の鍵は使わない（同時・順に の両方）', async () => {
+  for (const 分の鍵 of ['k0', 'k1', 'k2']) {
+    const 返す = (k) => 上限の返事(k === 分の鍵 ? 'Minute' : 'Day');
+    // 片方の模型だけに 1 分の上限があっても同じ
+    const r = await 流す(async (m, k) => (m === 's' ? 返す(k) : 上限の返事('Day')), { 有料 });
+    const 文 = await r.返事.text();
+    assert.match(文, /PerMinute/, '同時 ' + 分の鍵);
+    assert.doesNotMatch(文, /PerDay/);
+    assert.ok(!r.送った.some((x) => x.includes('paid')));
+    枠切れを忘れる();
+    const 順 = await 上流へ送る({
+      候補: [{ 模型: 'gemini-3.6-flash', 道: '/v1beta/models/gemini-3.6-flash:generateContent' }],
+      鍵たち: ['k0', 'k1', 'k2'],
+      始めの鍵: 0,
+      search: '',
+      method: 'POST',
+      体: new TextEncoder().encode('{}'),
+      fetch: async (_u, i) => 返す(i.headers.get('x-goog-api-key')),
+      待つ: async () => {},
+    });
+    assert.match(await 順.返事.text(), /PerMinute/, '順に ' + 分の鍵);
+  }
+});
+
+test('どの鍵も 1 日の上限なら、1 日の上限のまま返し、有料の鍵を使う', async () => {
+  const r = await 流す(async () => 上限の返事('Day'));
+  assert.match(await r.返事.text(), /PerDayPerProject/);
+  const p = await 流す(async (m, k) => (k === 'paid' ? new Response('p') : 上限の返事('Day')), { 有料 });
+  assert.equal(p.使った模型, 'p');
+});
