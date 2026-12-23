@@ -313,3 +313,14 @@ test('定時：1 時間ごとの cron では見回りだけ（毎日の片付け
   assert.ok(!偽.文たち.some((s) => /DELETE/.test(s)), '見回りの定時に片付けを流した');
   答えた模型を忘れる();
 });
+
+test('見回る：同時に聞く形（CHAT_DOUJI）のときは送らない（並びを使わないので無料枠が減るだけ。12/24）', async () => {
+  答えた模型を忘れる();
+  let 呼び = 0;
+  const 結果 = await 見回る(
+    { ...偽のD1({}).env, CHAT_DOUJI: 'gemini-4-hydrogen' },
+    { fetch: async () => (呼び++, new Response('')) }
+  );
+  assert.deepStrictEqual(結果, { 見回った: false, 訳: '同時に聞く' });
+  assert.strictEqual(呼び, 0);
+});
