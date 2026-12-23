@@ -101,6 +101,7 @@ npx wrangler login                       # 一度だけ
 npx wrangler deploy                      # 配る
 npx wrangler secret put GEMINI_API_KEY   # 鍵を置く／替える（一度だけ。束には入れない）
 npx wrangler secret put GEMINI_API_KEYS  # 追加の鍵（, 区切り）。ファイルから流すなら  … | npx wrangler secret put GEMINI_API_KEYS
+node scripts/kagi-tameshi.mjs            # 鍵を 1 本ずつ確かめ、使える鍵だけを GEMINI_API_KEYS に入れる（--miru は確かめるだけ。配っていない新しい版があると登録できない）
 npx wrangler tail                        # 動いている様子を見る
 node --test test/*.mjs                   # 手元の検査（模型の切り替え・送り直す訳・通してよいか・各道。src の関数を直に呼ぶ）
 ```
