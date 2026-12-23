@@ -17,6 +17,7 @@
  *   ほかの道：
  *     GET  / ・/health … 生きているか（鍵の数は出さない）
  *     GET  /shirase … 運営からの印（アプリに出す帯・止めている AI・お知らせ。src/unei.mjs）
+ *     POST /kaisu … 画面ごとの回数（だれが、は残さない。src/kaisu.mjs）
  *     POST /hozon・PUT /hozon/photo/{id}/{番} … アプリの改善のための保存（src/hozon.mjs）
  *     POST /kojin … 部員のログイン（src/kojin.mjs）    POST /kanri … 管理者の合言葉（src/kanri.mjs）
  *     POST /jibun … 部員（自分）の記録（src/jibun.mjs） POST /enchou … ライブのリンクの期限（src/enchou.mjs）
@@ -56,6 +57,7 @@ import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
 import { 設定を読む, 印を作る, 止めているか, 止めの中身, 効く環境 } from './unei.mjs';
+import { 回数を受ける, 古い回数を消す } from './kaisu.mjs';
 
 const 公開鍵の場所 =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -194,6 +196,13 @@ export default {
       return 設定.読めた
         ? 答える(印を作る(設定), 200, 許す出どころ, { 'Cache-Control': 'max-age=60' })
         : 答える({ error: 'いまは読めません' }, 503, 許す出どころ);
+    }
+    // 画面ごとの回数。裏に回るときに投げっぱなしで届くので、証は付かない。数えても捨てても 204
+    if (url.pathname === '/kaisu' && request.method === 'POST') {
+      const 通信元 = request.headers.get('CF-Connecting-IP') || '';
+      if (許す出どころ && (await 回数に収まるか({ sub: 通信元 }, env.RATE_KAISU)))
+        await 回数を受ける(request, env).catch((e) => console.warn('画面の回数を書けませんでした', e));
+      return new Response(null, { status: 204, headers: CORSの頭(許す出どころ) });
     }
 
     // 1. 出どころ
@@ -549,7 +558,7 @@ export default {
   },
 
   // 定時の処理（wrangler.toml の [triggers]）。1 時間ごとの見回り（見回りの時刻。本番だけ）と、
-  // 毎日 3:17 JST の片付け（呼んだ記録・通してよいかの控え・1 日の数・1 年を過ぎた改善のための保存）
+  // 毎日 3:17 JST の片付け（呼んだ記録・通してよいかの控え・1 日の数・画面ごとの回数・1 年を過ぎた改善のための保存）
   scheduled(event, env, ctx) {
     if (event && event.cron === 見回りの時刻) {
       ctx.waitUntil(
@@ -563,6 +572,7 @@ export default {
     ctx.waitUntil(古い呼んだ記録を消す(env).catch(() => {}));
     ctx.waitUntil(古い控えを消す(env).catch(() => {}));
     ctx.waitUntil(古い一日の数を消す(env).catch(() => {}));
+    ctx.waitUntil(古い回数を消す(env).catch(() => {}));
     ctx.waitUntil(
       古い保存を消す(env).then(
         (数) => console.log(`古い保存を ${数} 件消しました`),
@@ -674,12 +684,11 @@ export async function 送り直す訳(返事) {
 const 支払いの文 = /spend(?:ing)?\s*cap|prepay|credits? (?:is|are|have been)?\s*depleted/i;
 /**
  * 鍵のせいで断られたとき（送り直す訳 が '鍵'）、記録に残す印「鍵の番号:模型:訳」。使えなくなった鍵を見つけるため（2026-12-23）。
- * ふつうの上限（429）は、時間がたてば戻るので残さない。有料の鍵の 402 と、支払いの文の 429 は「支払い」
+ * ふつうの上限（429）は、時間がたてば戻るので残さない。402 と、支払いの文の 429 は「支払い」
  * @returns {Promise<string[]>} 残すものが無ければ空
  */
 async function 断りの印(返事, 鍵, 模型) {
   const 上限か = 返事.status === 429;
-  if (上限か && !鍵.startsWith('有')) return [];
   const 払い =
     返事.status === 402 ||
     (上限か &&

@@ -47,6 +47,17 @@ test('答えた鍵：有料の鍵は 有1・有2。無料の鍵を先に試し�
 test('答えた鍵：だれも答えなければ空', async () => {
   assert.equal((await 送る(() => 断り(429))).答えた鍵, '');
   assert.equal((await 送る(() => 断り(404))).答えた鍵, '');
+  // 中身の無い 200 は、答えたことにしない
+  const 空 = await 上流へ送る({
+    候補: [{ 模型: 'gemini-3.6-flash', 道: '/v1beta/models/gemini-3.6-flash:streamGenerateContent' }],
+    鍵たち: ['a'],
+    始めの鍵: 0,
+    search: '?alt=sse',
+    method: 'POST',
+    体: new TextEncoder().encode('{"contents":[]}'),
+    fetch: async () => new Response(new ReadableStream({ start: (c) => c.close() })),
+  });
+  assert.deepEqual([空.返事.status, 空.答えた鍵], [200, '']);
 });
 
 test('断られた鍵：401・403・鍵の誤りの 400 を、番号と模型と訳で残す。ふつうの上限（429）と体の誤り（400）は残さない', async () => {
@@ -79,6 +90,10 @@ test('断られた鍵：有料の鍵の前払い切れ（402）と、月の上�
   assert.deepEqual((await 送る((鍵) => (文[鍵] || (() => 断り(429, 'quota')))(), helium)).断られた, [
     '有1:gemini-4-helium:支払い',
     '有2:gemini-4-helium:支払い',
+  ]);
+  // 無料の鍵のつもりの鍵でも、使える額に届いていれば残す
+  assert.deepEqual((await 送る((鍵) => (鍵 === 'b' ? 文.q() : 断り(429)))).断られた, [
+    '2:gemini-3.6-flash:支払い',
   ]);
   // 有料の鍵の、ふつうの上限は残さない。「billing」は、ふつうの上限の文にも入っている
   const ふつう = () =>
