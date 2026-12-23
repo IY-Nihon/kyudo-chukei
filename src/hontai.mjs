@@ -31,6 +31,7 @@
  *   5. 回数：人ごと（RATE）・全員（RATE_ALL）・1 日（src/ichinichi.mjs）
  *   6. App Check の印（APPCHECK_MODE が enforce のとき。wrangler.toml では本番・検証とも enforce）
  *   7. 体に、アプリが使わない道具や cachedContent が無い（中継しない体か）
+ *   8. 運営者が止めていない（src/unei.mjs。止めているなら 503。1 日の上限・試す順・有料の鍵も、ここで決めた値が効く）
  *
  * ■ 鍵
  *   GEMINI_API_KEY（1つ）と GEMINI_API_KEYS（, 区切りで何個でも）を合わせて使う。
@@ -54,7 +55,7 @@ import { 期限を延ばす } from './enchou.mjs';
 import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
-import { 設定を読む, 印を作る } from './unei.mjs';
+import { 設定を読む, 印を作る, 止めているか, 止めの中身, 効く環境 } from './unei.mjs';
 
 const 公開鍵の場所 =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -301,6 +302,8 @@ export default {
         : request.arrayBuffer();
     const 模型の種 = 道の種(道);
     const 模型の約束 = Promise.all([直近の答え(env, 模型の種), 最近打ち切った模型たち(env, 模型の種)]);
+    // 運営者が決めた設定（src/unei.mjs。投げない）。止める・試す順・1 日の上限・有料の鍵
+    const 設定の約束 = 設定を読む(env, { 待たずに });
     // 回数。人ごとは前ぶれと同時に数える（数えられるのはその人の枠だけ）。全員合わせての回数は、通してよい人と
     // 分かってから数える（2026-11-07 のレビュー。同時に数えると、断られる匿名の口座を作り替えて呼び続けるだけで
     // 全員の枠が埋まり、みなが「混み合っています」になった）
@@ -325,7 +328,9 @@ export default {
     // 「PerDayPerProject」で 1 日の上限と見分け、送り直さずに「夕方に戻ります」と知らせる
     // 見出しが無いときは、通すときに名簿から見つけた団体で数える（見出しを外すと団体の上限が効かなかった。S4）
     const 付いた団体 = request.headers.get('X-Kyudo-Group') || 通した団体 || '';
-    const 一日 = await 一日の枠に収まるか(env, {
+    const 設定 = await 設定の約束;
+    const 効くenv = 効く環境(env, 設定);
+    const 一日 = await 一日の枠に収まるか(効くenv, {
       企画: 本人.aud,
       人: 本人.sub,
       団体: 団体の形.test(付いた団体) ? 付いた団体 : '',
@@ -392,26 +397,32 @@ export default {
     // AI チャット（流し読みで systemInstruction のあるもの）は、連鎖の先頭の新しい模型から試す。
     // 写真の読み取りは流し読みでも頼んだ模型（3.6）から（3.8・3.7 は写真で 100 秒を超えた）
     const チャットか = 流し読みか && 体の字 !== null && 体の字.indexOf('"systemInstruction":') >= 0;
+    const 何 = チャットか ? 'チャット' : '写真';
+    // 運営者が止めている。上流へは送らず、呼んだ記録にも書かない（AI の失敗ではない）
+    const 止め = 止めているか(設定, 何);
+    if (止め) return 答える(止めの中身(止め), 503, 許す出どころ);
     // 試験で「その模型そのものの答え」を見たいときは、X-Kyudo-No-Chain: 1 を付けると切り替えない
     const 切り替えない = !!request.headers.get('X-Kyudo-No-Chain');
     // 判定は Decision 2 から、だめなら予備の Decision 1（12/17 本人）。いつもこの順（下の 並べる で入れ替えない）
+    const 連鎖 = チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN;
+    // 運営者が順を決めていれば、その順だけを使う（決めた候補）。判定と、切り替えない頼みには効かない
+    const 順 = 判定か || 切り替えない ? null : 設定.順[何];
+    const 決めた = 決めた候補(道, 順, 連鎖);
     let 候補 = 判定か
       ? // 問いの多い頼み（立ち順）は予備の Decision 1 へ移らない（12/18：上限で 1 へ移り、測っていない模型で読んで外れが増えた。
         // 断られたらアプリが今の読み方で読む）
         判定の候補(切り替えない || 判定の問いの数(体の字) > 判定の大きい問い ? null : 体)
-      : 候補の模型たち(
-          道,
-          切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
-          チャットか
-        );
+      : 決めた || 候補の模型たち(道, 切り替えない ? '' : 連鎖, チャットか);
     // 直近に答えた模型から試し、遅いを覚える長さ（6 時間）の間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
     if (候補.length > 1 && !判定か) {
       const [答え, 遅い表] = await 模型の約束;
-      候補 = 並べる(候補, 答え, 遅い表);
+      候補 = 決めた
+        ? 決めた順に並べる(決めた, 順, 答え, 遅い表, !チャットか)
+        : 並べる(候補, 答え, 遅い表);
     } else 模型の約束.catch(() => {});
     // 写真の読み取り（チャット・判定でなく、模型を固定しない頼み）は、MODEL_CHAIN_FIRST の模型を頼まれた模型より前に置く。
     // 直近に答えた模型を先に回す（並べる）より前（12/20 本人「helium を先にする順にして」）
-    if (!判定か && !チャットか && !切り替えない && 候補.length > 1) 候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
+    if (!判定か && !チャットか && !切り替えない && !決めた && 候補.length > 1) 候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
     // 判定は順番待ち（src/junban.mjs。12/19 本人）。鍵ごとの直近 1 分の量を数え、空きのある鍵を押さえて送る。
     // どの鍵も埋まっていれば、待つ長さ（ミリ秒）を付けて 429 を返す（アプリが待って送り直すか、今の読み方へ替える）
     const 順番 = 判定か ? 順番の口(env) : null;
@@ -458,7 +469,7 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
-      有料の鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+      有料の鍵たち: String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
       有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
       始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',
@@ -970,7 +981,12 @@ export async function 見回る(env, 道具 = {}) {
   if (答え.模型 && 今() - 答え.時 < 見回りの間) return { 見回った: false, 訳: '使われている' };
   const 遅い表 = await 最近打ち切った模型たち(env, 種, 今());
   const 道 = '/v1beta/models/gemini-3.6-flash:streamGenerateContent';
-  const 候補 = 並べる(候補の模型たち(道, env.MODEL_CHAIN_STREAM, true), 答え, 遅い表, 今());
+  // 運営者が順を決めていれば、その 1 番目を見る（使う人の最初の 1 問と同じ相手）
+  const 順 = (await 設定を読む(env, { 今: 今() })).順.チャット;
+  const 決めた = 決めた候補(道, 順, env.MODEL_CHAIN_STREAM);
+  const 候補 = 決めた
+    ? 決めた順に並べる(決めた, 順, 答え, 遅い表, false, 今())
+    : 並べる(候補の模型たち(道, env.MODEL_CHAIN_STREAM, true), 答え, 遅い表, 今());
   const 相手 = 候補[0];
   if (!相手 || !相手.模型) return { 見回った: false, 訳: '連鎖が無い' };
   const 止め = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1355,6 +1371,35 @@ export function 見出しを整える(元) {
   return 頭;
 }
 
+/** 模型を含む上流の道。[1] 前・[2] 模型・[3] 後ろ */
+const 模型の道 = /^(\/(?:v1beta|v1)\/models\/)([^/:]+)(:(?:generateContent|streamGenerateContent))$/;
+
+/**
+ * 運営者の決めた順（src/unei.mjs の 順）の候補。決めていない・連鎖に無い模型を名指しした頼み（試験など）は null で、
+ * 今までどおりの並びを使う
+ * @param {string} 道
+ * @param {{模型: string[]}|null} 順
+ * @param {string|undefined} 連鎖 いつもの並び。アプリが頼む模型は、必ずこの中にある
+ */
+export function 決めた候補(道, 順, 連鎖) {
+  const m = 順 && String(道).match(模型の道);
+  const いつも = String(連鎖 || '').split(',').map((x) => x.trim());
+  if (!m || !いつも.includes(m[2])) return null;
+  return 順.模型.map((模型) => ({ 模型, 道: m[1] + 模型 + m[3] }));
+}
+
+/**
+ * 決めた順に、自動の並べ直し（並べる）をかける。順を変える前の答えと打ち切りは忘れる
+ * （残すと、変えたのに前の模型から試す）。先頭は固定 … 写真の読み取り。1 番目はいつも最初で、残りだけを並べ直す
+ *（MODEL_CHAIN_FIRST と同じ扱い）
+ */
+export function 決めた順に並べる(決めた, 順, 答え, 遅い表, 先頭は固定, 今 = Date.now()) {
+  const 後の答え = 答え.時 > 順.時 ? 答え : null;
+  const 後の遅い = new Map([...遅い表].filter(([, 時]) => 時 > 順.時));
+  const 固定 = 先頭は固定 ? 1 : 0;
+  return [...決めた.slice(0, 固定), ...並べる(決めた.slice(固定), 後の答え, 後の遅い, 今)];
+}
+
 /**
  * 模型の切り替えの候補。要求された模型を先頭に、連鎖（MODEL_CHAIN。, 区切り。新しい順）の
  * 残りを並べた順に返す。要求した模型が連鎖に無い、または模型を含まない道（一覧）は、そのまま 1 つだけ。
@@ -1364,9 +1409,7 @@ export function 見出しを整える(元) {
  * @returns {{模型:string, 道:string}[]}
  */
 export function 候補の模型たち(道, 連鎖, 頭から = false) {
-  const m = String(道).match(
-    /^(\/(?:v1beta|v1)\/models\/)([^/:]+)(:(?:generateContent|streamGenerateContent))$/
-  );
+  const m = String(道).match(模型の道);
   if (!m) return [{ 模型: '', 道 }];
   const 並び = String(連鎖 || '')
     .split(',')
