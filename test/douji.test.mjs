@@ -156,3 +156,22 @@ test('枠切れ → 混み → 断られる鍵 の順に当たっても、断り
   const r2 = await 流す(async () => 誤り(二[Math.min(番++, 3)]), { 候補: 候補.slice(0, 1) });
   assert.equal(r2.返事.status, 503);
 });
+
+test('有料の鍵は、送るたびに 1 日の上限を先に見る。だめなら送らず、無料の鍵の枠切れを返す', async () => {
+  let 残り = 1;
+  const 有 = { ...有料, 送ってよいか: async () => 残り-- > 0 };
+  const 台本 = async (m, k) => (k === 'paid' ? new Response('p') : 誤り(429));
+  assert.equal((await 流す(台本, { 有料: 有 })).返事.status, 200);
+  const r = await 流す(台本, { 有料: 有 });
+  assert.equal(r.返事.status, 429);
+  assert.ok(!r.送った.some((x) => x.includes('paid')));
+});
+
+test('有料の鍵が混んでいるときの送り直しも 1 回ずつ数え、3 回で止める', async () => {
+  let 数 = 0;
+  const r = await 流す(async (m, k) => 誤り(k === 'paid' ? 503 : 429), {
+    有料: { ...有料, 送ってよいか: async () => (数++, true) },
+  });
+  assert.equal(r.送った.filter((x) => x.includes('paid')).length, 3);
+  assert.equal(数, 3);
+});

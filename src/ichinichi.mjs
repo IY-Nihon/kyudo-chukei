@@ -94,6 +94,33 @@ export async function 一日の枠に収まるか(env, 誰, 今 = Date.now()) {
   return 通す;
 }
 
+/** AI チャットで有料の鍵へ送ってよい 1 日の回数（wrangler.toml の CHAT_PAID_DAILY が無いとき） */
+export const 既定の有料の上限 = 30;
+
+/**
+ * 有料の鍵で 1 回送ってよいか。よければ 1 回ぶん数える（2026-12-24 本人「うん」：helium・1 日 30 往復まで）。
+ * 上の人・団体の枠と違い、数えられないとき（D1 に届かない）は送らない（お金がかかるので）。0 は使わない。
+ * 鍵は「yuuryou|日」のまま（人も団体も入らない。今日の回数を D1 で見られるように）
+ */
+export async function 有料で送ってよいか(env, 今 = Date.now()) {
+  const 上限 = 上限を読む(env && env.CHAT_PAID_DAILY, 既定の有料の上限);
+  if (!env || !env.KAIZEN_DB || 上限 <= 0) return false;
+  const 日 = 枠の日(今);
+  try {
+    // 比べるのと足すのを 1 つの文でする（同時に来ても上限を越えない）
+    const 行 = await env.KAIZEN_DB.prepare(
+      'INSERT INTO ichinichi (key, day, n) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET n = n + 1 WHERE n < ?3 RETURNING n'
+    )
+      .bind(`yuuryou|${日}`, 日, 上限)
+      .first();
+    if (!行) console.log('有料の鍵の 1 日の上限');
+    return !!行;
+  } catch (e) {
+    console.warn('有料の回数を数えられませんでした', e);
+    return false;
+  }
+}
+
 /** 3 日より前の日の数を消す（定時の処理） */
 export async function 古い一日の数を消す(env, 今 = Date.now()) {
   if (!env || !env.KAIZEN_DB) return 0;

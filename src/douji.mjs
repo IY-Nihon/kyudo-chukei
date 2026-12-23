@@ -14,14 +14,17 @@ export const 全体の上限 = 60000;
 export const 混みの間 = [1000, 2000, 4000, 8000];
 /** 1 つの列で送る回数の上限（Workers の無料枠は 1 回の呼び出しで外へ 50 まで） */
 export const 列の送る上限 = 12;
+/** 有料の鍵で送る回数の上限（1 往復。混みの送り直しも 1 回と数える） */
+export const 有料の送る上限 = 3;
 
 /**
  * @param {{候補:{模型:string,道:string}[], 鍵たち:string[], 始めの鍵:number,
  *   一回送る:(候補:any, 鍵:string, signal:AbortSignal)=>Promise<Response>, 送り直す訳:(r:any)=>Promise<string|null>,
- *   有料?:{候補:{模型:string,道:string}, 鍵たち:string[]}|null, 締め切りの返事:()=>Response, 断られた鍵?:(番:number, 返事:Response)=>void,
+ *   有料?:{候補:{模型:string,道:string}, 鍵たち:string[], 送ってよいか?:()=>Promise<boolean>}|null, 締め切りの返事:()=>Response, 断られた鍵?:(番:number, 返事:Response)=>void,
  *   待つ?:(ms:number)=>Promise<void>, 全体の上限?:number}} 注文
  *   一回送る は、流し読みなら最初の塊が来てから返す。
  *   有料 … 無料の鍵がどの列でも全部だめ（枠切れ・断り）のときだけ、有料の鍵で 1 つの模型に聞く
+ *   送ってよいか … 有料の鍵で送るたびに先に聞く（1 日の上限。src/ichinichi.mjs）。だめなら無料の鍵の返事を返す
  *   （12/24 本人「従量課金のAPIを使うときは一つでよくない？」）。混雑（503）では使わない
  */
 export async function 同時に送る(注文) {
@@ -44,7 +47,9 @@ export async function 同時に送る(注文) {
     let 混み = 0;
     let 最後 = null;
     let 鍵切れ = false;
-    for (let 回 = 0; 回 < 列の送る上限 && !終わったか(); 回++) {
+    for (let 回 = 0; 回 < (有料か ? 有料の送る上限 : 列の送る上限) && !終わったか(); 回++) {
+      if (有料か && 注文.有料.送ってよいか && !(await 注文.有料.送ってよいか())) break;
+      if (終わったか()) break;
       const 使った = 番;
       let 返事 = null;
       let 訳 = null;

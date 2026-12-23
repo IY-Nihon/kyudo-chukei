@@ -49,7 +49,7 @@ import { 保存を受ける, 古い保存を消す, 文の上限 } from './hozon
 import { 部員を確かめる } from './kojin.mjs';
 import { 管理者を確かめる } from './kanri.mjs';
 import { 自分の記録を返す } from './jibun.mjs';
-import { 一日の枠に収まるか, 古い一日の数を消す } from './ichinichi.mjs';
+import { 一日の枠に収まるか, 有料で送ってよいか, 古い一日の数を消す } from './ichinichi.mjs';
 import { 期限を延ばす } from './enchou.mjs';
 import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
@@ -457,6 +457,7 @@ export default {
             ? {
                 候補: 決めた模型たち(道, env.CHAT_PAID_MODEL)[0],
                 鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+                送ってよいか: () => 有料で送ってよいか(env),
               }
             : null,
           送り直す訳,

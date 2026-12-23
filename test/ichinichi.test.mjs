@@ -2,7 +2,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { 一日の枠に収まるか, 枠の日, 古い一日の数を消す, 既定の一日の上限 } from '../src/ichinichi.mjs';
+import { 有料で送ってよいか, 一日の枠に収まるか, 枠の日, 古い一日の数を消す, 既定の一日の上限 } from '../src/ichinichi.mjs';
 
 /** D1 の代わり。鍵ごとに数を持つ */
 function 偽のDB() {
@@ -180,4 +180,24 @@ test('人の上限を越えて押し続けても、団体・全体の枠は減�
   assert.deepEqual(await 一日の枠に収まるか(env, { 企画: 'p', 人: 'c', 団体: 'g' }, 昼), { 収まる: false, 越えた: '団体' });
   assert.equal((await 一日の枠に収まるか(env, { 企画: 'p', 人: 'd', 団体: 'h' }, 昼)).越えた, '全体');
   assert.equal(DB.往復(), 9, '1 回の確かめで D1 の往復は 1 回');
+});
+
+test('有料の鍵の 1 日の上限：本物の SQLite で、上限まで数えて止まり、日が替わると戻る。数えられなければ送らない', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../migrations/0005_ichinichi.sql', import.meta.url), 'utf8'));
+  const KAIZEN_DB = {
+    prepare: (文) => ({ bind: (...値) => ({ first: async () => db.prepare(文).get(...値) ?? null }) }),
+  };
+  const env = { KAIZEN_DB, CHAT_PAID_DAILY: '3' };
+  const 結果 = [];
+  for (let i = 0; i < 5; i++) 結果.push(await 有料で送ってよいか(env, 昼));
+  assert.deepEqual(結果, [true, true, true, false, false]);
+  assert.equal(db.prepare('SELECT n FROM ichinichi').get().n, 3);
+  assert.equal(await 有料で送ってよいか(env, 昼 + 86400000), true);
+  assert.equal(await 有料で送ってよいか({ ...env, CHAT_PAID_DAILY: '0' }, 昼), false);
+  assert.equal(await 有料で送ってよいか({}, 昼), false);
+  const 壊れ = { prepare: () => { throw new Error('x'); } };
+  assert.equal(await 有料で送ってよいか({ KAIZEN_DB: 壊れ }, 昼), false);
 });
