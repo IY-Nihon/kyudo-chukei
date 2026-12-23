@@ -144,3 +144,15 @@ test('枠切れと断られる鍵が混ざるときは、どの順に当たっ�
     assert.equal(順.返事.status, 429, '順に ' + 断る鍵);
   }
 });
+
+test('枠切れ → 混み → 断られる鍵 の順に当たっても、断り（403）を返さない（12/24：ログインの案内が誤って出た）', async () => {
+  let 番 = 0;
+  const 順 = [429, 503, 429, 403];
+  const r = await 流す(async () => 誤り(順[Math.min(番++, 3)]), { 候補: 候補.slice(0, 1) });
+  assert.notEqual(r.返事.status, 403);
+  // 混みだけのあとに断られても同じ
+  番 = 0;
+  const 二 = [503, 403, 403, 403];
+  const r2 = await 流す(async () => 誤り(二[Math.min(番++, 3)]), { 候補: 候補.slice(0, 1) });
+  assert.equal(r2.返事.status, 503);
+});
