@@ -18,9 +18,11 @@ export const 列の送る上限 = 12;
 /**
  * @param {{候補:{模型:string,道:string}[], 鍵たち:string[], 始めの鍵:number,
  *   一回送る:(候補:any, 鍵:string, signal:AbortSignal)=>Promise<Response>, 送り直す訳:(r:any)=>Promise<string|null>,
- *   締め切りの返事:()=>Response, 断られた鍵?:(番:number, 返事:Response)=>void,
+ *   有料?:{候補:{模型:string,道:string}, 鍵たち:string[]}|null, 締め切りの返事:()=>Response, 断られた鍵?:(番:number, 返事:Response)=>void,
  *   待つ?:(ms:number)=>Promise<void>, 全体の上限?:number}} 注文
- *   一回送る は、流し読みなら最初の塊が来てから返す
+ *   一回送る は、流し読みなら最初の塊が来てから返す。
+ *   有料 … 無料の鍵がどの列でも全部だめ（枠切れ・断り）のときだけ、有料の鍵で 1 つの模型に聞く
+ *   （12/24 本人「従量課金のAPIを使うときは一つでよくない？」）。混雑（503）では使わない
  */
 export async function 同時に送る(注文) {
   const { 候補, 鍵たち, 一回送る, 送り直す訳 } = 注文;
@@ -29,18 +31,19 @@ export async function 同時に送る(注文) {
   let 混んだ = 0;
   let 決まった = false;
   let 時間切れ = false;
-  const 止めたち = 候補.map(() => new AbortController());
+  const 止めたち = [...候補, null].map(() => new AbortController());
   const 捨てる = async (返事) => {
     if (返事 && 返事.body) await 返事.body.cancel().catch(() => {});
   };
   const 終わったか = () => 決まった || 時間切れ;
 
-  const 列 = async (一つ, 順) => {
+  const 列 = async (一つ, 順, 鍵たち, 有料か = false) => {
     // 列ごとに違う鍵から始める（同じ鍵の 1 分の枠を 2 つで食わない）
-    let 番 = (注文.始めの鍵 + 順) % 鍵たち.length;
+    let 番 = 有料か ? 0 : (注文.始めの鍵 + 順) % 鍵たち.length;
     let 鍵を替えた = 0;
     let 混み = 0;
     let 最後 = null;
+    let 鍵切れ = false;
     for (let 回 = 0; 回 < 列の送る上限 && !終わったか(); 回++) {
       const 使った = 番;
       let 返事 = null;
@@ -61,9 +64,9 @@ export async function 同時に送る(注文) {
       if (返事 && 返事.ok && !返事.空の流れ) {
         決まった = true;
         止めたち.forEach((x, i) => i !== 順 && x.abort());
-        return { 返事, 使った, 使った模型: 一つ.模型, 混んだ: 混み };
+        return { 返事, 使った: 有料か ? -1 : 使った, 使った模型: 一つ.模型, 有料: 有料か };
       }
-      if (返事 && 訳 === '鍵' && 返事.status !== 429 && 注文.断られた鍵)
+      if (!有料か && 返事 && 訳 === '鍵' && 返事.status !== 429 && 注文.断られた鍵)
         注文.断られた鍵(使った, 返事.clone());
       if (返事 && !返事.空の流れ) {
         await 捨てる(最後 && 最後.返事);
@@ -71,13 +74,16 @@ export async function 同時に送る(注文) {
       } else await 捨てる(返事);
       番 = (番 + 1) % 鍵たち.length;
       if (訳 === '鍵') {
-        if (++鍵を替えた >= 鍵たち.length) break; // どの鍵もだめ
+        if (++鍵を替えた >= 鍵たち.length) {
+          鍵切れ = true; // どの鍵もだめ
+          break;
+        }
       } else if (訳 === '混み') {
         混んだ++;
         await 待つ(混みの間[Math.min(混み++, 混みの間.length - 1)]);
       } else break; // 体がおかしい（400）・模型が無い（404）は送り直しても同じ
     }
-    return 終わったか() ? null : { だめ: true, ...(最後 || {}) };
+    return 終わったか() ? null : { だめ: true, 鍵切れ, ...(最後 || {}) };
   };
 
   let 時計;
@@ -89,20 +95,27 @@ export async function 同時に送る(注文) {
       r('締め切り');
     }, 注文.全体の上限 ?? 全体の上限);
   });
-  const 走り = 候補.map(列);
   // 答えた列が 1 つ出るか、全部の列がだめになるまで
-  const 先に答えた = new Promise((r) => {
-    let 残り = 走り.length;
-    const だめたち = [];
-    走り.forEach((p, i) =>
-      p.then((x) => {
-        if (x && !x.だめ) return r(x);
-        if (x && x.返事) だめたち[i] = x;
-        if (--残り === 0) r({ 全部だめ: だめたち.filter(Boolean) });
-      })
-    );
-  });
-  const 結果 = await Promise.race([先に答えた, 締め切り]);
+  const 走らせる = (走り) =>
+    new Promise((r) => {
+      let 残り = 走り.length;
+      const だめたち = [];
+      走り.forEach((p, i) =>
+        p.then((x) => {
+          if (x && !x.だめ) return r(x);
+          if (x) だめたち[i] = x;
+          if (--残り === 0) r({ 全部だめ: だめたち.filter(Boolean) });
+        })
+      );
+    });
+  const 進める = async () => {
+    const 無料 = await 走らせる(候補.map((x, i) => 列(x, i, 鍵たち)));
+    if (!無料.全部だめ || !注文.有料 || !注文.有料.鍵たち.length) return 無料;
+    if (無料.全部だめ.length < 候補.length || !無料.全部だめ.every((x) => x.鍵切れ)) return 無料;
+    const 有料 = await 走らせる([列(注文.有料.候補, 候補.length, 注文.有料.鍵たち, true)]);
+    return 有料.全部だめ ? { 全部だめ: [...有料.全部だめ, ...無料.全部だめ] } : 有料;
+  };
+  const 結果 = await Promise.race([進める(), 締め切り]);
   clearTimeout(時計);
   const 数 = () => ({ 送った回数, 混んだ, 遅かった: 0 });
   if (結果 === '締め切り')
@@ -116,7 +129,7 @@ export async function 同時に送る(注文) {
     };
   if (!結果.全部だめ) return { ...結果, ...数() };
   // 全部だめ：混み（503 など）を先に返す（アプリは混みなら待って送り直す）。無ければ頼みの先頭の返事
-  const だめ = 結果.全部だめ;
+  const だめ = 結果.全部だめ.filter((x) => x.返事);
   const 選んだ = だめ.find((x) => x.返事.status >= 500) || だめ[0];
   for (const x of だめ) if (x !== 選んだ) await 捨てる(x.返事);
   if (!選んだ) return { 返事: 注文.締め切りの返事(), 使った: -1, 使った模型: 候補[0].模型, ...数() };

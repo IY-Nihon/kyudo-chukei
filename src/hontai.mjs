@@ -447,11 +447,18 @@ export default {
     // AI チャットは、CHAT_DOUJI があれば 2 つの模型に同時に聞く（src/douji.mjs。2026-12-24 本人。いまは検証環境だけ）
     const 同時の候補 =
       チャットか && !切り替えない && env.CHAT_DOUJI ? 候補の模型たち(道, String(env.CHAT_DOUJI), true) : [];
-    const 送り = 同時の候補.length > 1
+    const 送り = 同時の候補.length && 同時の候補[0].模型
       ? await 同時に送る({
           候補: 同時の候補,
           鍵たち,
           始めの鍵: 始めの鍵を選ぶ(鍵たち.length),
+          // 無料の鍵が全部枠切れのときだけ、有料の鍵で 1 つの模型に（CHAT_PAID_MODEL。無ければ使わない）
+          有料: env.CHAT_PAID_MODEL
+            ? {
+                候補: 候補の模型たち(道, String(env.CHAT_PAID_MODEL), true)[0],
+                鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+              }
+            : null,
           送り直す訳,
           締め切りの返事,
           断られた鍵: (番, 返り) => 待たずに(断られた鍵を書く(env, 番, 返り).catch(() => {})),
@@ -463,7 +470,9 @@ export default {
               method: request.method,
               headers: 頭,
               signal,
-              body: チャットの考えを絞る(体, 一つ.模型, 一つ.道),
+              body: 段で考える模型[一つ.模型]
+                ? 段で考える体(体, 段で考える模型[一つ.模型])
+                : チャットの考えを絞る(体, 一つ.模型, 一つ.道),
             });
             return 流れの先頭を見る(返り, 一つ.道);
           },

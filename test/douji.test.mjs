@@ -87,3 +87,32 @@ test('断られた鍵の記録に、鍵と企画の番号を残さない', async
   assert.ok(!/AIza|123456789|987654321/.test(書いた[2]), 書いた[2]);
   assert.match(書いた[2], /suspended/);
 });
+
+const 有料 = { 候補: { 模型: 'p', 道: '/p' }, 鍵たち: ['paid'] };
+test('無料の鍵が全部枠切れ・断りのときだけ、有料の鍵で 1 つの模型に 1 回聞く', async () => {
+  const r = await 流す(async (m, k) => (k === 'paid' ? new Response('p') : 誤り(k === 'k0' ? 403 : 429)), {
+    有料,
+  });
+  assert.equal(r.使った模型, 'p');
+  assert.equal(r.返事.status, 200);
+  assert.deepStrictEqual(
+    r.送った.filter((x) => x.includes('paid')),
+    ['ppaid']
+  );
+});
+
+test('混雑（503）や、片方の模型だけ枠切れのときは、有料の鍵を使わない', async () => {
+  const 混 = await 流す(async (m) => 誤り(m === 'h' ? 503 : 429), { 有料 });
+  assert.equal(混.返事.status, 503);
+  const 片 = await 流す(async (m, k, s) => (m === 'h' ? 誤り(429) : 後で(30, s, () => new Response('s'))), {
+    有料,
+  });
+  assert.equal(片.使った模型, 's');
+  assert.ok(![...混.送った, ...片.送った].some((x) => x.includes('paid')));
+});
+
+test('有料の鍵もだめなら、その返事を返す（送り直しを続けない）', async () => {
+  const r = await 流す(async (m, k) => 誤り(k === 'paid' ? 402 : 429), { 有料 });
+  assert.equal(r.返事.status, 402);
+  assert.equal(r.送った.filter((x) => x.includes('paid')).length, 1);
+});
