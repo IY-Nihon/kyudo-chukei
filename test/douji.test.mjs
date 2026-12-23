@@ -220,3 +220,11 @@ test('どの鍵も 1 日の上限なら、1 日の上限のまま返し、有料
   const p = await 流す(async (m, k) => (k === 'paid' ? new Response('p') : 上限の返事('Day')), { 有料 });
   assert.equal(p.使った模型, 'p');
 });
+
+test('1 分の上限 → 混み → 1 日の上限 の順でも、1 分のほうを返す（12/24：でたらめに当てる試しで見つかった）', async () => {
+  let 番 = 0;
+  const 並び = [() => 上限の返事('Minute'), () => 誤り(503), () => 上限の返事('Day'), () => 上限の返事('Day')];
+  const r = await 流す(async () => 並び[Math.min(番++, 3)](), { 候補: 候補.slice(0, 1), 有料 });
+  assert.match(await r.返事.text(), /PerMinute/);
+  assert.ok(!r.送った.some((x) => x.includes('paid')));
+});
