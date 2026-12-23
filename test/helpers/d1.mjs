@@ -24,7 +24,11 @@ export function D1を作る(道たち = 表の道たち) {
       return { success: true, results, meta: { changes: results.length } };
     }
     const r = 支度.run(...直した);
-    return { success: true, results: [], meta: { changes: Number(r.changes) } };
+    return {
+      success: true,
+      results: [],
+      meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) },
+    };
   };
   const 文を作る = (文, 値 = []) => {
     const 数える = () => {

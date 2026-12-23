@@ -403,11 +403,11 @@ export default {
     if (止め) return 答える(止めの中身(止め), 503, 許す出どころ);
     // 試験で「その模型そのものの答え」を見たいときは、X-Kyudo-No-Chain: 1 を付けると切り替えない
     const 切り替えない = !!request.headers.get('X-Kyudo-No-Chain');
-    // 判定は Decision 2 から、だめなら予備の Decision 1（12/17 本人）。いつもこの順（下の 並べる で入れ替えない）
     const 連鎖 = チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN;
     // 運営者が順を決めていれば、その順だけを使う（決めた候補）。判定と、切り替えない頼みには効かない
     const 順 = 判定か || 切り替えない ? null : 設定.順[何];
     const 決めた = 決めた候補(道, 順, 連鎖);
+    // 判定は Decision 2 から、だめなら予備の Decision 1（12/17 本人）。いつもこの順（下の 並べる で入れ替えない）
     let 候補 = 判定か
       ? // 問いの多い頼み（立ち順）は予備の Decision 1 へ移らない（12/18：上限で 1 へ移り、測っていない模型で読んで外れが増えた。
         // 断られたらアプリが今の読み方で読む）
@@ -493,6 +493,7 @@ export default {
           送った回数: 送り.送った回数 || 0,
           混んだ: 送り.混んだ || 0,
           遅かった: 送り.遅かった || 0,
+          断られた: 送り.断られた,
         },
         'つながらなかった記録を残せませんでした'
       );
@@ -539,6 +540,8 @@ export default {
         送った回数: 送り.送った回数,
         混んだ,
         遅かった: 送り.遅かった || 0,
+        答えた鍵: 送り.答えた鍵,
+        断られた: 送り.断られた,
       },
       '呼んだ記録を残せませんでした'
     );
@@ -665,6 +668,28 @@ export async function 送り直す訳(返事) {
     return /API key|API_KEY_INVALID/i.test(文) ? '鍵' : null;
   }
   return null;
+}
+
+/** 前払いの残高が尽きた・月に使ってよい額に届いた、の 429 の文。「billing」はふつうの上限の文にも入っているので見ない */
+const 支払いの文 = /spend(?:ing)?\s*cap|prepay|credits? (?:is|are|have been)?\s*depleted/i;
+/**
+ * 鍵のせいで断られたとき（送り直す訳 が '鍵'）、記録に残す印「鍵の番号:模型:訳」。使えなくなった鍵を見つけるため（2026-12-23）。
+ * ふつうの上限（429）は、時間がたてば戻るので残さない。有料の鍵の 402 と、支払いの文の 429 は「支払い」
+ * @returns {Promise<string[]>} 残すものが無ければ空
+ */
+async function 断りの印(返事, 鍵, 模型) {
+  const 上限か = 返事.status === 429;
+  if (上限か && !鍵.startsWith('有')) return [];
+  const 払い =
+    返事.status === 402 ||
+    (上限か &&
+      支払いの文.test(
+        await 返事
+          .clone()
+          .text()
+          .catch(() => '')
+      ));
+  return 上限か && !払い ? [] : [`${鍵}:${模型}:${払い ? '支払い' : 返事.status}`];
 }
 
 /**
@@ -835,6 +860,9 @@ export async function 上流へ送る(注文) {
   };
   // 最後の模型の 1 回の呼び出しが、一回の上限まで待っても答えの頭が来なかった（下で 503 を返す）
   let 締め切りを過ぎた = false;
+  // どの鍵へ送っているか（番号。鍵そのものは残さない）と、鍵のせいで断られたもの
+  let 今の鍵 = '';
+  const 断られた = [];
   for (let 順 = 0; 順 < 候補.length; 順++) {
     const 最後の模型 = 順 === 候補.length - 1;
     使った模型 = 候補[順].模型;
@@ -856,6 +884,8 @@ export async function 上流へ送る(注文) {
     for (;;) {
       const 頭 = new Headers();
       頭.set('x-goog-api-key', 並び ? 並び[位置] : 鍵たち[番]);
+      今の鍵 =
+        位置 < 鍵たち.length ? String(((番 + 位置) % 鍵たち.length) + 1) : `有${位置 - 鍵たち.length + 1}`;
       if (種) 頭.set('Content-Type', 種);
       if (依頼者) 頭.set('x-goog-api-client', 依頼者);
       // 上限を過ぎたら打ち切る。次の模型があれば次へ。最後の模型は 1 回の上限（95 秒）で打ち切って「締め切り」の 503 を返す
@@ -911,6 +941,8 @@ export async function 上流へ送る(注文) {
           混んだ,
           送った回数,
           遅かった,
+          答えた鍵: '',
+          断られた,
         };
       }
       使った = 番;
@@ -934,6 +966,7 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
+      if (訳 === '鍵') 断られた.push(...(await 断りの印(返事, 今の鍵, 候補[順].模型)));
       if (訳 === '鍵' && 鍵を替えた < (並び || 鍵たち).length - 1) 鍵を替えた++;
       // 混んでいる：次の模型があれば待たずに移る。最後の模型なら、待って送り直す
       else if (訳 === '混み' && !最後の模型) 次の模型へ = true;
@@ -953,7 +986,8 @@ export async function 上流へ送る(注文) {
   }
   // 一回の上限で打ち切った返事は体を捨てている（または返事が無い）ので、混雑と同じ形の 503 を作って返す
   if (締め切りを過ぎた) 返事 = 締め切りの返事();
-  return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた };
+  const 答えた鍵 = 返事 && 返事.status === 200 && !返事.空の流れ ? 今の鍵 : '';
+  return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた, 答えた鍵, 断られた };
 }
 
 /** 見回りの定時（Cloudflare の cron。wrangler.toml の [triggers] と同じ字にする） */
@@ -1000,12 +1034,11 @@ export async function 見回る(env, 道具 = {}) {
   const 始め = 今();
   let 状態;
   let 空 = false;
+  const 鍵の番 = (道具.鍵の番 ?? Math.floor(Math.random() * 鍵たち.length)) % 鍵たち.length;
+  let 断られた = [];
   try {
     const 頭 = new Headers();
-    頭.set(
-      'x-goog-api-key',
-      鍵たち[(道具.鍵の番 ?? Math.floor(Math.random() * 鍵たち.length)) % 鍵たち.length]
-    );
+    頭.set('x-goog-api-key', 鍵たち[鍵の番]);
     頭.set('Content-Type', 'application/json');
     const 返り = await 送る(上流 + 相手.道 + '?alt=sse', {
       method: 'POST',
@@ -1019,6 +1052,8 @@ export async function 見回る(env, 道具 = {}) {
     const 返事 = await 流れの先頭を見る(返り, 相手.道);
     状態 = 返事 ? 返事.status : 0;
     空 = !!(返事 && 返事.空の流れ);
+    if (返事 && (await 送り直す訳(返事)) === '鍵')
+      断られた = await 断りの印(返事, String(鍵の番 + 1), 相手.模型);
     if (返事 && 返事.body) await 返事.body.cancel().catch(() => {});
   } catch {
     状態 = 0;
@@ -1040,6 +1075,8 @@ export async function 見回る(env, 道具 = {}) {
       遅かった: 打ち切った ? 1 : 0,
       印: '',
       前ぶれ: 0,
+      答えた鍵: 答えた ? String(鍵の番 + 1) : '',
+      断られた,
     },
     今()
   ).catch(() => {});
@@ -1769,6 +1806,19 @@ export async function 呼んだ記録を書き足す(env, 行, 記録) {
       String(記録.印 || '')
     )
     .run();
+  await 鍵を書く(env, 行, 記録);
+}
+
+/**
+ * 答えた鍵と断られた鍵の番号を、呼んだ行に書く。0009 の表を流す前でも呼んだ記録そのものは残るよう、別の文にして、
+ * 書けなくても黙って捨てる
+ */
+async function 鍵を書く(env, 行, { 答えた鍵 = '', 断られた = [] }) {
+  if (!行 || (!答えた鍵 && !断られた.length)) return;
+  await env.KAIZEN_DB.prepare('UPDATE chukei_calls SET kagi = ?2, kotowari = ?3 WHERE rowid = ?1')
+    .bind(行, 答えた鍵, 断られた.join(' '))
+    .run()
+    .catch(() => {});
 }
 
 /**
@@ -1779,7 +1829,7 @@ export async function 呼んだ記録を残す(env, 記録, 今 = Date.now()) {
   const 種 = 道の種(記録.道);
   const 頼んだ模型 = 道の模型(記録.道);
   // appcheck … App Check の印の様子（ok・none・bad）。pre_ms … 受けてから上流へ送り始めるまで（前ぶれ。証・通してよいか・回数・体）
-  await env.KAIZEN_DB.prepare(
+  const 結果 = await env.KAIZEN_DB.prepare(
     'INSERT INTO chukei_calls (at, project, kind, requested, used, status, first_ms, sends, busy, slow, appcheck, pre_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)'
   )
     .bind(
@@ -1797,6 +1847,7 @@ export async function 呼んだ記録を残す(env, 記録, 今 = Date.now()) {
       Number(記録.前ぶれ) || 0
     )
     .run();
+  await 鍵を書く(env, 結果 && 結果.meta && 結果.meta.last_row_id, 記録);
 }
 
 export async function 古い呼んだ記録を消す(env, 今 = Date.now()) {
