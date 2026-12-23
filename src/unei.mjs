@@ -1,0 +1,164 @@
+/**
+ * 運営者が決める設定（2026-12-23）。D1 の unei_settei に置き、配らずに変えられるようにする。
+ *
+ * ■ なぜ
+ *   AI の順番・1 日の上限・止めたいとき・急ぎの知らせは、中継かアプリを配り直さないと変えられなかった。
+ *   混んだ日や障害の日に、すぐ変えられない。
+ *
+ * ■ 約束
+ *   読めない・表が無い・形が違う行は、無いものとして扱う（今までどおり動く）。ここから例外は出さない。
+ *   いちど読めたあとに D1 が落ちたら、前に読めた設定を使い続ける（止めたものが勝手に動き出さない）。
+ *
+ * ■ 行（key → value は JSON）
+ *   帯       { id, 文, 種: '困りごと'|'お知らせ', まで: ミリ秒|null }   アプリの上に出す 1 行。null は消すまで
+ *   止め     { チャット: {まで}|null, 写真: {まで}|null }                 止めている AI
+ *   お知らせ [{ id, at, 題, 点: [字] }]                                  アプリの「お知らせ」の窓に混ぜるもの
+ *   順       { チャット: [模型]|null, 写真: [模型]|null }                 試す順。先頭から
+ *   上限     { 人, 団体 }                                                 1 日の回数（src/ichinichi.mjs）
+ *   有料     { 使わない: true }                                           有料の鍵を使わない
+ *   既定     中継が自分で書く（既定の値）。いつもの順と上限・鍵の本数を、設定する側から見えるように
+ */
+import { 上限を読む, 既定の一日の上限 } from './ichinichi.mjs';
+
+/** 実体の中で控える長さ。変えてから効くまでの長さでもある */
+const 控える長さ = 60 * 1000;
+/** 読めなかったときは、早めにもう 1 度試す */
+const 読めないときの長さ = 10 * 1000;
+/** 既定の行を書き直すまでの長さ。配り替えの間、古い実体と新しい実体が書き合わないように */
+const 既定を書く間 = 10 * 60 * 1000;
+/** アプリへ渡すお知らせの数 */
+const 渡すお知らせ = 5;
+
+const 何もない = () => ({
+  帯: null,
+  止め: { チャット: null, 写真: null },
+  お知らせ: [],
+  順: { チャット: null, 写真: null },
+  上限: { 人: null, 団体: null },
+  有料を使わない: false,
+});
+
+let 控え = { 期限: 0, 設定: null };
+let 既定を書いた = 0;
+/** 検査で控えを空にする */
+export function 設定の控えを忘れる() {
+  控え = { 期限: 0, 設定: null };
+  既定を書いた = 0;
+}
+
+const 並びにする = (字) => [
+  ...new Set(
+    String(字 || '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+  ),
+];
+const 数か = (x) => typeof x === 'number' && Number.isFinite(x);
+const 字か = (x) => typeof x === 'string' && x.trim() !== '';
+const 物か = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const 終わり = (x) => (数か(x) ? x : null);
+
+/** wrangler.toml と秘密の鍵から、いつもの値。鍵は本数だけ */
+export function 既定の値(env) {
+  const 先頭 = String(env.MODEL_CHAIN_FIRST || '').trim();
+  return {
+    模型: 並びにする(env.ALLOWED_MODELS),
+    チャット: 並びにする(env.MODEL_CHAIN_STREAM),
+    写真: 並びにする(`${先頭},${env.MODEL_CHAIN || ''}`),
+    人: 上限を読む(env.DAILY_PERSON, 既定の一日の上限.人),
+    団体: 上限を読む(env.DAILY_GROUP, 既定の一日の上限.団体),
+    鍵: 並びにする(`${env.GEMINI_API_KEY || ''},${env.GEMINI_API_KEYS || ''}`).length,
+    有料: 並びにする(env.GEMINI_PAID_KEYS).length,
+    有料の模型: 並びにする(env.PAID_MODELS),
+  };
+}
+
+/** 行を、使える形にする。だめなものは捨てる */
+function 整える(行たち, env) {
+  const 出 = 何もない();
+  const 値 = {};
+  const 時 = {};
+  for (const 行 of 行たち) {
+    try {
+      値[行.key] = JSON.parse(行.value);
+      時[行.key] = Number(行.at) || 0;
+    } catch {
+      // この行だけ無いものとする
+    }
+  }
+  const { 帯, 止め, お知らせ, 順, 上限, 有料 } = 値;
+  if (物か(帯) && 字か(帯.文))
+    出.帯 = {
+      id: String(帯.id ?? 時.帯),
+      文: 帯.文.trim().slice(0, 200),
+      種: 帯.種 === '困りごと' ? '困りごと' : 'お知らせ',
+      まで: 終わり(帯.まで),
+    };
+  if (物か(止め))
+    for (const 何 of ['チャット', '写真']) if (物か(止め[何])) 出.止め[何] = { まで: 終わり(止め[何].まで) };
+  if (Array.isArray(お知らせ))
+    出.お知らせ = お知らせ
+      .filter((x) => 物か(x) && 数か(x.at) && 字か(x.題) && Array.isArray(x.点))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 渡すお知らせ)
+      .map((x) => ({ id: String(x.id ?? x.at), at: x.at, 題: x.題, 点: x.点.filter(字か) }));
+  if (物か(順)) {
+    const 許す = 並びにする(env.ALLOWED_MODELS);
+    for (const 何 of ['チャット', '写真']) {
+      const 模型 = Array.isArray(順[何]) ? [...new Set(順[何])].filter((x) => 許す.includes(x)) : [];
+      if (模型.length) 出.順[何] = { 模型, 時: 時.順 };
+    }
+  }
+  if (物か(上限))
+    for (const 何 of ['人', '団体'])
+      if (Number.isInteger(上限[何]) && 上限[何] >= 1 && 上限[何] <= 100000) 出.上限[何] = 上限[何];
+  出.有料を使わない = 物か(有料) && 有料.使わない === true;
+  return 出;
+}
+
+/** いつもの値が、置いてある行と違えば書く。設定する側は、これが無ければ「中継がまだ古い」と分かる */
+function 既定を書く(env, 行たち, 今, 待たずに) {
+  const 字 = JSON.stringify(既定の値(env));
+  if (行たち.some((x) => x.key === '既定' && x.value === 字) || 今 - 既定を書いた < 既定を書く間) return;
+  既定を書いた = 今;
+  待たずに(
+    env.KAIZEN_DB.prepare(
+      "INSERT INTO unei_settei (key, value, at) VALUES ('既定', ?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?1, at = ?2"
+    )
+      .bind(字, 今)
+      .run()
+      .catch((e) => console.warn('既定の値を書けませんでした', e))
+  );
+}
+
+/**
+ * 運営者が決めた設定。決して投げない。実体の中で 60 秒控える
+ * @param {any} env
+ * @param {{今?: number, 待たずに?: (p: Promise<any>) => any}} [道具]
+ */
+export async function 設定を読む(env, { 今 = Date.now(), 待たずに = (p) => p } = {}) {
+  if (控え.設定 && 控え.期限 > 今) return 控え.設定;
+  try {
+    const { results } = await env.KAIZEN_DB.prepare('SELECT key, value, at FROM unei_settei').all();
+    控え = { 期限: 今 + 控える長さ, 設定: { 読めた: true, ...整える(results, env) } };
+    既定を書く(env, results, 今, 待たずに);
+  } catch (e) {
+    console.warn('運営の設定を読めませんでした', e && e.message);
+    控え = { 期限: 今 + 読めないときの長さ, 設定: { ...(控え.設定 || 何もない()), 読めた: false } };
+  }
+  return 控え.設定;
+}
+
+const まだか = (x, 今) => (x && (x.まで === null || x.まで > 今) ? x : null);
+
+/** 止めているなら { まで }。いなければ null */
+export const 止めているか = (設定, 何, 今 = Date.now()) => まだか(設定.止め[何], 今);
+
+/** アプリへ渡す印（GET /shirase）。今 … 中継の時計（端末の時計が狂っていても、終わりを正しく見られるように） */
+export const 印を作る = (設定, 今 = Date.now()) => ({
+  今,
+  帯: まだか(設定.帯, 今),
+  止め: { チャット: 止めているか(設定, 'チャット', 今), 写真: 止めているか(設定, '写真', 今) },
+  お知らせ: 設定.お知らせ,
+});

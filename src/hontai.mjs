@@ -16,6 +16,7 @@
  *   体は写真の base64 を抜いた骨（体の骨）だけ字にして見て、そのまま Gemini へ流す（写真は大きく、無料枠の CPU を食う）。
  *   ほかの道：
  *     GET  / ・/health … 生きているか（鍵の数は出さない）
+ *     GET  /shirase … 運営からの印（アプリに出す帯・止めている AI・お知らせ。src/unei.mjs）
  *     POST /hozon・PUT /hozon/photo/{id}/{番} … アプリの改善のための保存（src/hozon.mjs）
  *     POST /kojin … 部員のログイン（src/kojin.mjs）    POST /kanri … 管理者の合言葉（src/kanri.mjs）
  *     POST /jibun … 部員（自分）の記録（src/jibun.mjs） POST /enchou … ライブのリンクの期限（src/enchou.mjs）
@@ -53,6 +54,7 @@ import { 期限を延ばす } from './enchou.mjs';
 import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
+import { 設定を読む, 印を作る } from './unei.mjs';
 
 const 公開鍵の場所 =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -183,6 +185,14 @@ export default {
       // 鍵の数は出さない。誰でも呼べる道なので、上限まで使い切るのに何回要るかが読めてしまう。
       // 置いた数は wrangler tail の「鍵 3/7」で確かめる
       return 答える({ ok: true, 何: 'kyudo-gemini-chukei' }, 200, 許す出どころ);
+    }
+    // 運営からの印。ログインの前の画面にも帯を出すので、証は見ない（誰に見せてもよいものだけを入れる）。
+    // 読めないときは 503。アプリは前に読めた印のまま動く
+    if (url.pathname === '/shirase' && request.method === 'GET') {
+      const 設定 = await 設定を読む(env, { 待たずに });
+      return 設定.読めた
+        ? 答える(印を作る(設定), 200, 許す出どころ, { 'Cache-Control': 'max-age=60' })
+        : 答える({ error: 'いまは読めません' }, 503, 許す出どころ);
     }
 
     // 1. 出どころ
@@ -685,10 +695,10 @@ function CORSの頭(出どころ) {
   };
 }
 
-function 答える(中身, 状態, 出どころ) {
+function 答える(中身, 状態, 出どころ, 見出し = {}) {
   return new Response(JSON.stringify(中身), {
     status: 状態,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORSの頭(出どころ) },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORSの頭(出どころ), ...見出し },
   });
 }
 
