@@ -157,8 +157,71 @@ test('見回りの行にも入る', async () => {
   assert.equal(行たち(断る)[0].kagi, '');
 });
 
-test('0009 の前の表でも、呼んだ記録は今までどおり残る', async () => {
-  const 場 = await 中継を立てる({ 移す: 表の道たち.filter((x) => x < '0009') });
+test('呼んだ記録：2 つ同時に聞く形でも入る。有料の鍵で答えたら 有1。だれも答えなければ空', async () => {
+  const vars = { CHAT_DOUJI: 'gemini-4-hydrogen,gemini-3.6-flash', CHAT_PAID_MODEL: 'gemini-4-helium' };
+  const 無料 = await 中継を立てる({ vars, 上流: 三つめだけ答える });
+  await 無料.チャット();
+  await 無料.待つ();
+  const [行] = 行たち(無料);
+  assert.deepEqual([行.status, 行.kagi], [200, '3']);
+  assert.match(行.kotowari, /^([12]:gemini-(4-hydrogen|3\.6-flash):403 ?){1,4}$/);
+
+  const 有料 = await 中継を立てる({
+    vars: { ...vars, GEMINI_PAID_KEYS: 'paid1,paid2' },
+    上流: ({ 鍵, 種 }) => (鍵 === 'paid2' ? 答え(種) : 断り(鍵 === 'paid1' ? 402 : 403)),
+  });
+  await 有料.チャット();
+  await 有料.待つ();
+  const [有] = 行たち(有料);
+  assert.deepEqual([有.used, 有.status, 有.kagi], ['gemini-4-helium', 200, '有2']);
+  assert.deepEqual(
+    有.kotowari.split(' ').sort(),
+    [
+      ...[1, 2, 3].flatMap((n) => [`${n}:gemini-3.6-flash:403`, `${n}:gemini-4-hydrogen:403`]),
+      '有1:gemini-4-helium:支払い',
+    ].sort()
+  );
+
+  const だめ = await 中継を立てる({ vars, 上流: () => 断り(429, 'quota') });
+  await だめ.チャット();
+  await だめ.待つ();
+  const [無] = 行たち(だめ);
+  assert.deepEqual([無.status, 無.kagi, 無.kotowari], [429, '', '']);
+});
+
+test('断られた訳（kagi_kotowari）は、順に聞く形・写真・見回りでも残る。有料の鍵とふつうの上限は入れない', async () => {
+  const 場 = await 中継を立てる({
+    上流: ({ 鍵, 種 }) =>
+      鍵 === 'free2'
+        ? 断り(403, 'free tier is not available')
+        : 鍵 === 'paid1'
+          ? 答え(種)
+          : 断り(429, 'quota'),
+  });
+  const 訳たち = async () => {
+    await 場.待つ();
+    const 出 = 場.D1.生.prepare('SELECT n, status, reason FROM kagi_kotowari').all();
+    場.D1.生.exec('DELETE FROM kagi_kotowari');
+    return 出.map((x) => ({ ...x }));
+  };
+  const 二つめ = [{ n: 2, status: 403, reason: ' free tier is not available' }];
+  await 場.チャット();
+  assert.deepEqual(await 訳たち(), 二つめ);
+  await 場.写真();
+  assert.deepEqual(await 訳たち(), 二つめ);
+  場.env.GEMINI_API_KEYS = 'free2';
+  場.定時('7 * * * *');
+  assert.deepEqual(await 訳たち(), [{ ...二つめ[0], n: 1 }]);
+  // 有料の鍵の支払いと、ふつうの上限だけなら入れない
+  const 入れない = await 中継を立てる({ 上流: ({ 鍵 }) => 断り(鍵 === 'paid1' ? 402 : 429, 'quota') });
+  await 入れない.写真();
+  入れない.定時('7 * * * *');
+  await 入れない.待つ();
+  assert.equal(入れない.D1.生.prepare('SELECT COUNT(*) AS n FROM kagi_kotowari').get().n, 0);
+});
+
+test('0010 の前の表でも、呼んだ記録は今までどおり残る', async () => {
+  const 場 = await 中継を立てる({ 移す: 表の道たち.filter((x) => x < '0010') });
   assert.equal((await 場.チャット()).status, 200);
   場.定時('7 * * * *');
   await 場.待つ();

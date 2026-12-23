@@ -47,6 +47,7 @@
  *   （1.5・3 秒の 2 回では足りず、配信した日にまた 503 が使う人まで届いた。2026-09-20）
  */
 
+import { 同時に送る, 断られた鍵を書く } from './douji.mjs';
 import { 保存を受ける, 古い保存を消す, 文の上限 } from './hozon.mjs';
 import { 部員を確かめる } from './kojin.mjs';
 import { 管理者を確かめる } from './kanri.mjs';
@@ -473,7 +474,42 @@ export default {
           .catch((e) => console.warn(書けないとき, e))
       );
     };
-    const 送り = await 上流へ送る({
+    // AI チャットは、CHAT_DOUJI があれば 2 つの模型に同時に聞く（src/douji.mjs。2026-12-24 本人。いまは検証環境だけ）。
+    // 運営者が順を決めていれば、その上から同じ数だけに聞く
+    const いつもの同時 = チャットか && !切り替えない ? 決めた模型たち(道, env.CHAT_DOUJI) : [];
+    const 同時の候補 = 決めた ? 決めた.slice(0, いつもの同時.length) : いつもの同時;
+    const 断られた鍵 = (番, 返り) => 待たずに(断られた鍵を書く(env, 番, 返り).catch(() => {}));
+    const 送り = 同時の候補.length
+      ? await 同時に送って控える({
+          候補: 同時の候補,
+          鍵たち,
+          始めの鍵: 始めの鍵を選ぶ(鍵たち.length),
+          // 無料の鍵が全部枠切れのときだけ、有料の鍵で 1 つの模型に（CHAT_PAID_MODEL。無ければ使わない）
+          有料: env.CHAT_PAID_MODEL
+            ? {
+                候補: 決めた模型たち(道, env.CHAT_PAID_MODEL)[0],
+                鍵たち: String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+              }
+            : null,
+          送り直す訳,
+          締め切りの返事,
+          断られた鍵,
+          一回送る: async (一つ, 鍵, signal) => {
+            const 頭 = new Headers({ 'x-goog-api-key': 鍵 });
+            if (種) 頭.set('Content-Type', 種);
+            if (依頼者) 頭.set('x-goog-api-client', 依頼者);
+            const 返り = await fetch(上流 + 一つ.道 + (url.search || ''), {
+              method: request.method,
+              headers: 頭,
+              signal,
+              body: 段で考える模型[一つ.模型]
+                ? 段で考える体(体, 段で考える模型[一つ.模型])
+                : チャットの考えを絞る(体, 一つ.模型, 一つ.道),
+            });
+            return 流れの先頭を見る(返り, 一つ.道);
+          },
+        })
+      : await 上流へ送る({
       候補,
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
@@ -488,6 +524,7 @@ export default {
       骨の字: 体の字,
       種,
       依頼者,
+      断られた鍵,
       // 打ち切った模型を D1 に書く（6 時間後ろへ回す。どの実体からも読む）。待たない
       打ち切りを書く: (模型) => 待たずに(打ち切った模型を書く(env, 模型の種, 模型).catch(() => {})),
     });
@@ -680,6 +717,10 @@ export async function 送り直す訳(返事) {
   return null;
 }
 
+/** 断りの返事の写し。読まないままの写しを残すと、元の体を捨てる（cancel）のがいつまでも終わらない */
+const 読み終えた写し = async (返事) =>
+  new Response(await 返事.clone().text().catch(() => ''), { status: 返事.status });
+
 /** 前払いの残高が尽きた・月に使ってよい額に届いた、の 429 の文。「billing」はふつうの上限の文にも入っているので見ない */
 const 支払いの文 = /spend(?:ing)?\s*cap|prepay|credits? (?:is|are|have been)?\s*depleted/i;
 /**
@@ -699,6 +740,25 @@ async function 断りの印(返事, 鍵, 模型) {
           .catch(() => '')
       ));
   return 上限か && !払い ? [] : [`${鍵}:${模型}:${払い ? '支払い' : 返事.status}`];
+}
+
+/** 同時に送る（src/douji.mjs）に、どの鍵で答え・どの鍵が断られたかの番号を足す（上流へ送る の返りと同じ形） */
+async function 同時に送って控える(注文) {
+  const 名 = new WeakMap();
+  const 断られた = [];
+  const 有料の鍵たち = (注文.有料 && 注文.有料.鍵たち) || [];
+  const 送り = await 同時に送る({
+    ...注文,
+    一回送る: async (一つ, 鍵, signal) => {
+      const 返り = await 注文.一回送る(一つ, 鍵, signal);
+      const 番 = 注文.鍵たち.indexOf(鍵);
+      const どれ = 番 >= 0 ? String(番 + 1) : `有${有料の鍵たち.indexOf(鍵) + 1}`;
+      名.set(返り, どれ);
+      if ((await 送り直す訳(返り)) === '鍵') 断られた.push(...(await 断りの印(返り, どれ, 一つ.模型)));
+      return 返り;
+    },
+  });
+  return { ...送り, 答えた鍵: (送り.返事.status === 200 && 名.get(送り.返事)) || '', 断られた };
 }
 
 /**
@@ -872,6 +932,9 @@ export async function 上流へ送る(注文) {
   // どの鍵へ送っているか（番号。鍵そのものは残さない）と、鍵のせいで断られたもの
   let 今の鍵 = '';
   const 断られた = [];
+  // 枠切れ（429）の返事。最後に当たったのが断られる鍵（403）でも、使う人には枠切れと伝える（12/24：無料枠の使えない
+  // 鍵が混ざり、アプリが「ログインしている人だけが使えます」と誤って出した）
+  let 枠切れの返事 = null;
   for (let 順 = 0; 順 < 候補.length; 順++) {
     const 最後の模型 = 順 === 候補.length - 1;
     使った模型 = 候補[順].模型;
@@ -975,7 +1038,17 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
-      if (訳 === '鍵') 断られた.push(...(await 断りの印(返事, 今の鍵, 候補[順].模型)));
+      if (訳 === '鍵') {
+        断られた.push(...(await 断りの印(返事, 今の鍵, 候補[順].模型)));
+        // 無料の鍵が（ふつうの上限でなく）断られた。訳の文も残す（kagi_kotowari。有料の鍵は番号が別なので入れない）
+        if (注文.断られた鍵 && 返事.status !== 429 && !今の鍵.startsWith('有'))
+          注文.断られた鍵(Number(今の鍵) - 1, await 読み終えた写し(返事));
+      }
+      if (返事 && 返事.status === 429 && !枠切れの返事)
+        枠切れの返事 = new Response(await 返事.clone().text().catch(() => ''), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json' },
+        });
       if (訳 === '鍵' && 鍵を替えた < (並び || 鍵たち).length - 1) 鍵を替えた++;
       // 混んでいる：次の模型があれば待たずに移る。最後の模型なら、待って送り直す
       else if (訳 === '混み' && !最後の模型) 次の模型へ = true;
@@ -995,6 +1068,7 @@ export async function 上流へ送る(注文) {
   }
   // 一回の上限で打ち切った返事は体を捨てている（または返事が無い）ので、混雑と同じ形の 503 を作って返す
   if (締め切りを過ぎた) 返事 = 締め切りの返事();
+  else if (枠切れの返事 && 返事 && (返事.status === 403 || 返事.status === 401)) 返事 = 枠切れの返事;
   const 答えた鍵 = 返事 && 返事.status === 200 && !返事.空の流れ ? 今の鍵 : '';
   return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた, 答えた鍵, 断られた };
 }
@@ -1045,6 +1119,7 @@ export async function 見回る(env, 道具 = {}) {
   let 空 = false;
   const 鍵の番 = (道具.鍵の番 ?? Math.floor(Math.random() * 鍵たち.length)) % 鍵たち.length;
   let 断られた = [];
+  let 断りの写し = null;
   try {
     const 頭 = new Headers();
     頭.set('x-goog-api-key', 鍵たち[鍵の番]);
@@ -1061,8 +1136,10 @@ export async function 見回る(env, 道具 = {}) {
     const 返事 = await 流れの先頭を見る(返り, 相手.道);
     状態 = 返事 ? 返事.status : 0;
     空 = !!(返事 && 返事.空の流れ);
-    if (返事 && (await 送り直す訳(返事)) === '鍵')
+    if (返事 && (await 送り直す訳(返事)) === '鍵') {
       断られた = await 断りの印(返事, String(鍵の番 + 1), 相手.模型);
+      if (返事.status !== 429) 断りの写し = await 読み終えた写し(返事);
+    }
     if (返事 && 返事.body) await 返事.body.cancel().catch(() => {});
   } catch {
     状態 = 0;
@@ -1071,6 +1148,7 @@ export async function 見回る(env, 道具 = {}) {
   }
   const 先頭まで = 今() - 始め;
   const 答えた = 状態 === 200 && !空 && !打ち切った;
+  if (断りの写し) await 断られた鍵を書く(env, 鍵の番, 断りの写し, 今()).catch(() => {});
   await 呼んだ記録を残す(
     env,
     {
@@ -1186,6 +1264,17 @@ export function 段で考える体(体, 段) {
   const 新 = バイトに(量の体);
   const j = 後ろからバイトの場所(新, 零);
   return j >= 0 ? つなぐ(新.subarray(0, j), 差す, 新.subarray(j + 零.length)) : 体;
+}
+
+/** 決めた模型（CHAT_DOUJI・CHAT_PAID_MODEL。, 区切り）へ送る候補。アプリが頼んだ模型に関わらず、その模型の道にする */
+export function 決めた模型たち(道, 名たち) {
+  const m = String(道).match(/^(\/(?:v1beta|v1)\/models\/)[^/:]+(:(?:generateContent|streamGenerateContent))$/);
+  if (!m) return [];
+  return String(名たち || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((模型) => ({ 模型, 道: m[1] + 模型 + m[2] }));
 }
 
 /**
@@ -1819,7 +1908,7 @@ export async function 呼んだ記録を書き足す(env, 行, 記録) {
 }
 
 /**
- * 答えた鍵と断られた鍵の番号を、呼んだ行に書く。0009 の表を流す前でも呼んだ記録そのものは残るよう、別の文にして、
+ * 答えた鍵と断られた鍵の番号を、呼んだ行に書く。0010 の表を流す前でも呼んだ記録そのものは残るよう、別の文にして、
  * 書けなくても黙って捨てる
  */
 async function 鍵を書く(env, 行, { 答えた鍵 = '', 断られた = [] }) {

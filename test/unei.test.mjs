@@ -39,7 +39,7 @@ test('設定を読む：何も書いていなければ、何も決まってい�
 test('設定を読む：表が無い・D1 が落ちている・D1 が無いときは、投げずに何も決まっていない形', async () => {
   const 読めない = { ...何もない, 読めた: false };
   for (const KAIZEN_DB of [
-    D1を作る(表の道たち.filter((x) => x < '0009')),
+    D1を作る(表の道たち.filter((x) => x < '0010')),
     {
       prepare() {
         throw new Error('D1_ERROR');
@@ -192,7 +192,11 @@ test('既定の行：wrangler.toml の値と違うときだけ書く。鍵の字
     鍵: 3,
     有料: 1,
     有料の模型: ['gemini-4-helium', 'gemini-helium'],
+    同時: [],
+    チャットの有料: '',
   });
+  const 同時に聞く = 既定の値({ ...env, CHAT_DOUJI: 'a, b', CHAT_PAID_MODEL: ' c ' });
+  assert.deepEqual([同時に聞く.同時, 同時に聞く.チャットの有料], [['a', 'b'], 'c']);
   // 配り替えの間は、前の版の実体も自分の値を書く。すぐには書き直さない（書き合いにしない）
   KAIZEN_DB.生.exec("UPDATE unei_settei SET value = '{}' WHERE key = '既定'");
   await 設定を読む(env, { 今: 今 + 4 * 分 });
@@ -227,7 +231,7 @@ test('GET /shirase：証が無くても返る。1 分だけ控えてよい', asy
 });
 
 test('GET /shirase：D1 が読めなければ 503（アプリは前の印のまま動く）', async () => {
-  const 場 = await 中継を立てる({ 移す: 表の道たち.filter((x) => x < '0009') });
+  const 場 = await 中継を立てる({ 移す: 表の道たち.filter((x) => x < '0010') });
   const r = await 場.呼ぶ('/shirase', { 証なし: true });
   assert.equal(r.status, 503);
   assert.equal(r.headers.get('Cache-Control'), null);

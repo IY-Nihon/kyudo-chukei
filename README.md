@@ -49,9 +49,9 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 | `帯` | `{"id":"a","文":"写真の読み取りが遅れています","種":"困りごと","まで":1798000000000}` | アプリの上に 1 行出す（`種` は `困りごと`・`お知らせ`。`まで` が `null` なら消すまで） |
 | `止め` | `{"チャット":{"まで":null},"写真":null}` | AI チャット・写真の読み取り（予定表も）を止める。上流へ送らず 503（`運営の都合で止めています`） |
 | `お知らせ` | `[{"id":"b","at":1797900000000,"題":"…","点":["…"]}]` | アプリの「お知らせ」の窓に混ぜる（新しい 5 つ） |
-| `順` | `{"チャット":["gemini-3.6-flash","gemini-3.8-flash"],"写真":null}` | 試すモデルの順。`null` ならいつもの順。`ALLOWED_MODELS` に無いものは捨てる。変えたら、直近に答えたモデルの控えは忘れて 1 番目から |
+| `順` | `{"チャット":["gemini-3.6-flash","gemini-3.8-flash"],"写真":null}` | 試すモデルの順。`null` ならいつもの順。`ALLOWED_MODELS` に無いものは捨てる。変えたら、直近に答えたモデルの控えは忘れて 1 番目から。チャットを 2 つ同時に聞く環境（`CHAT_DOUJI`。src/douji.mjs）では、上から同じ数だけに同時に聞く |
 | `上限` | `{"人":300,"団体":1000}` | 1 日の回数（`DAILY_PERSON`・`DAILY_GROUP` の代わり） |
-| `有料` | `{"使わない":true}` | 有料の鍵を使わない |
+| `有料` | `{"使わない":true}` | 有料の鍵を使わない（写真の helium も、チャットの `CHAT_PAID_MODEL` も） |
 | `既定` | （中継が書く） | `wrangler.toml` の値と鍵の本数。設定する側が「いつもの値」を知るため。鍵そのものは書かない |
 
 アプリは `GET /shirase`（ログインの証なし。`今`＝中継の時計・`帯`・`止め`・`お知らせ`）を読む。
@@ -63,7 +63,7 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "INSERT OR REPLACE INTO 
 npx wrangler d1 execute kyudo-kaizen --remote --command "DELETE FROM unei_settei WHERE key = '止め'"
 ```
 
-**配る順**：`npx wrangler d1 migrations apply kyudo-kaizen --remote`（`0009_unei.sql`）→ `npx wrangler deploy`。
+**配る順**：`npx wrangler d1 migrations apply kyudo-kaizen --remote`（`0010_unei.sql`）→ `npx wrangler deploy`。
 逆にしても AI は今までどおり動く（設定が効かず、鍵の番号と画面の回数が残らないだけ）。
 
 ## 画面ごとの回数と、答えた鍵（2026-12-23）
@@ -71,7 +71,8 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "DELETE FROM unei_settei
 - `POST /kaisu`（src/kaisu.mjs）：アプリが裏に回るときに、開いた画面の回数を送る。`gamen_kaisu` に残すのは **日・画面・団体・回数だけ**で、
   だれが開いたかは残さない。31 日で消す。1 日 5,000 回まで・通信元ごとに 1 分 30 回（`RATE_KAISU`）
 - `chukei_calls` の `kagi`（答えた鍵の番号。有料は `有1`）と `kotowari`（断られた鍵。`3:gemini-3.6-flash:403 有1:gemini-4-helium:支払い`）：
-  使えなくなった鍵を見つけるため。ふつうの上限（429）は残さない
+  使えなくなった鍵を見つけるため。ふつうの上限（429）は残さない。番号は `GEMINI_API_KEY`（あれば）が 1、続けて `GEMINI_API_KEYS` の順
+- 無料の鍵が断られた訳の文は `kagi_kotowari`（番号ごとに最後の 1 つ）。2 つ同時に聞く形・順に聞く形・写真・見回りのどれでも残す
 
 ## 2026-11-04 の直し（速く・固く・部員のログイン）
 

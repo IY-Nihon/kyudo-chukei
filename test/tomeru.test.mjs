@@ -179,6 +179,43 @@ test('見回り：決めた順の 1 番目を試す', async () => {
   assert.deepEqual(模型たち(場), ['gemini-3.8-flash']);
 });
 
+/** AI チャットで 2 つの模型に同時に聞く形（src/douji.mjs） */
+const 同時 = { CHAT_DOUJI: 'gemini-4-hydrogen,gemini-3.6-flash', CHAT_PAID_MODEL: 'gemini-4-helium' };
+const 上限切れ = () => 断り(429, 'quota');
+
+test('2 つ同時に聞く形：止めれば送らない', async () => {
+  const 場 = await 中継を立てる({ vars: 同時 });
+  場.決める('止め', { チャット: { まで: null } });
+  assert.equal((await 場.チャット()).status, 503);
+  assert.equal(場.送った.length, 0);
+});
+
+test('2 つ同時に聞く形：決めた順があれば、その上から 2 つに聞く。1 つだけなら 1 つに', async () => {
+  const 聞いた = async (チャット) => {
+    const 場 = await 中継を立てる({ vars: 同時, 上流: 全部だめ });
+    if (チャット) 場.決める('順', { チャット });
+    await 場.チャット();
+    return 模型たち(場).sort();
+  };
+  assert.deepEqual(await 聞いた(null), ['gemini-3.6-flash', 'gemini-4-hydrogen']);
+  assert.deepEqual(await 聞いた(['gemini-4-helium', 'gemini-3.8-flash', 'gemini-3.6-flash']), [
+    'gemini-3.8-flash',
+    'gemini-4-helium',
+  ]);
+  assert.deepEqual(await 聞いた(['gemini-3.8-flash']), ['gemini-3.8-flash']);
+});
+
+test('2 つ同時に聞く形：有料の鍵を使わないと決めたら、無料の鍵が全部だめでも有料の鍵で聞かない', async () => {
+  const 有料で = async (使わない) => {
+    const 場 = await 中継を立てる({ vars: 同時, 上流: 上限切れ });
+    if (使わない) 場.決める('有料', { 使わない });
+    await 場.チャット();
+    return 場.送った.filter((x) => x.鍵 === 'paid1').map((x) => x.模型);
+  };
+  assert.deepEqual(await 有料で(false), ['gemini-4-helium']);
+  assert.deepEqual(await 有料で(true), []);
+});
+
 test('設定が読めなくても、AI は今までどおり答える', async () => {
   const 場 = await 中継を立てる({ 上流: 全部だめ });
   場.D1.生.exec('DROP TABLE unei_settei');
