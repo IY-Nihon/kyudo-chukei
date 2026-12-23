@@ -446,8 +446,8 @@ export default {
     };
     // AI チャットは、CHAT_DOUJI があれば 2 つの模型に同時に聞く（src/douji.mjs。2026-12-24 本人。いまは検証環境だけ）
     const 同時の候補 =
-      チャットか && !切り替えない && env.CHAT_DOUJI ? 候補の模型たち(道, String(env.CHAT_DOUJI), true) : [];
-    const 送り = 同時の候補.length && 同時の候補[0].模型
+      チャットか && !切り替えない ? 決めた模型たち(道, env.CHAT_DOUJI) : [];
+    const 送り = 同時の候補.length
       ? await 同時に送る({
           候補: 同時の候補,
           鍵たち,
@@ -455,7 +455,7 @@ export default {
           // 無料の鍵が全部枠切れのときだけ、有料の鍵で 1 つの模型に（CHAT_PAID_MODEL。無ければ使わない）
           有料: env.CHAT_PAID_MODEL
             ? {
-                候補: 候補の模型たち(道, String(env.CHAT_PAID_MODEL), true)[0],
+                候補: 決めた模型たち(道, env.CHAT_PAID_MODEL)[0],
                 鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
               }
             : null,
@@ -848,6 +848,9 @@ export async function 上流へ送る(注文) {
   };
   // 最後の模型の 1 回の呼び出しが、一回の上限まで待っても答えの頭が来なかった（下で 503 を返す）
   let 締め切りを過ぎた = false;
+  // 枠切れ（429）の返事。最後に当たったのが断られる鍵（403）でも、使う人には枠切れと伝える（12/24：無料枠の使えない
+  // 鍵が混ざり、アプリが「ログインしている人だけが使えます」と誤って出した）
+  let 枠切れの返事 = null;
   for (let 順 = 0; 順 < 候補.length; 順++) {
     const 最後の模型 = 順 === 候補.length - 1;
     使った模型 = 候補[順].模型;
@@ -947,6 +950,11 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
+      if (返事 && 返事.status === 429 && !枠切れの返事)
+        枠切れの返事 = new Response(await 返事.clone().text().catch(() => ''), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json' },
+        });
       if (訳 === '鍵' && 鍵を替えた < (並び || 鍵たち).length - 1) 鍵を替えた++;
       // 混んでいる：次の模型があれば待たずに移る。最後の模型なら、待って送り直す
       else if (訳 === '混み' && !最後の模型) 次の模型へ = true;
@@ -966,6 +974,7 @@ export async function 上流へ送る(注文) {
   }
   // 一回の上限で打ち切った返事は体を捨てている（または返事が無い）ので、混雑と同じ形の 503 を作って返す
   if (締め切りを過ぎた) 返事 = 締め切りの返事();
+  else if (枠切れの返事 && 返事 && (返事.status === 403 || 返事.status === 401)) 返事 = 枠切れの返事;
   return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた };
 }
 
@@ -1148,6 +1157,17 @@ export function 段で考える体(体, 段) {
   const 新 = バイトに(量の体);
   const j = 後ろからバイトの場所(新, 零);
   return j >= 0 ? つなぐ(新.subarray(0, j), 差す, 新.subarray(j + 零.length)) : 体;
+}
+
+/** 決めた模型（CHAT_DOUJI・CHAT_PAID_MODEL。, 区切り）へ送る候補。アプリが頼んだ模型に関わらず、その模型の道にする */
+export function 決めた模型たち(道, 名たち) {
+  const m = String(道).match(/^(\/(?:v1beta|v1)\/models\/)[^/:]+(:(?:generateContent|streamGenerateContent))$/);
+  if (!m) return [];
+  return String(名たち || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((模型) => ({ 模型, 道: m[1] + 模型 + m[2] }));
 }
 
 /**

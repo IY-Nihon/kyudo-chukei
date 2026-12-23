@@ -3,7 +3,7 @@ import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
 import { 同時に送る, 断られた鍵を書く } from '../src/douji.mjs';
-import { 送り直す訳, 締め切りの返事 } from '../src/hontai.mjs';
+import { 送り直す訳, 締め切りの返事, 決めた模型たち, 上流へ送る, 枠切れを忘れる } from '../src/hontai.mjs';
 
 const 候補 = ['h', 's'].map((模型) => ({ 模型, 道: '/' + 模型 }));
 const 誤り = (n) =>
@@ -113,6 +113,34 @@ test('混雑（503）や、片方の模型だけ枠切れのときは、有料�
 
 test('有料の鍵もだめなら、その返事を返す（送り直しを続けない）', async () => {
   const r = await 流す(async (m, k) => 誤り(k === 'paid' ? 402 : 429), { 有料 });
-  assert.equal(r.返事.status, 402);
+  assert.equal(r.返事.status, 429); // 無料の鍵の枠切れを返す（アプリは「今日の上限」と案内する）
   assert.equal(r.送った.filter((x) => x.includes('paid')).length, 1);
+});
+
+test('決めた模型：アプリが頼んだ模型が並びに無くても、決めた模型へ送る（12/24：helium だけにしても 3.6 へ行っていた）', () => {
+  const 道 = '/v1beta/models/gemini-3.6-flash:streamGenerateContent';
+  assert.deepStrictEqual(決めた模型たち(道, 'gemini-4-helium'), [
+    { 模型: 'gemini-4-helium', 道: '/v1beta/models/gemini-4-helium:streamGenerateContent' },
+  ]);
+  assert.deepStrictEqual(決めた模型たち(道, ''), []);
+  assert.deepStrictEqual(決めた模型たち(道, undefined), []);
+});
+
+test('枠切れと断られる鍵が混ざるときは、どの順に当たっても枠切れ（429）を返す（同時・順に の両方）', async () => {
+  for (const 断る鍵 of ['k0', 'k1', 'k2']) {
+    const r = await 流す(async (m, k) => 誤り(k === 断る鍵 ? 403 : 429));
+    assert.equal(r.返事.status, 429, '同時 ' + 断る鍵);
+    枠切れを忘れる();
+    const 順 = await 上流へ送る({
+      候補: [{ 模型: 'gemini-3.6-flash', 道: '/v1beta/models/gemini-3.6-flash:generateContent' }],
+      鍵たち: ['k0', 'k1', 'k2'],
+      始めの鍵: 0,
+      search: '',
+      method: 'POST',
+      体: new TextEncoder().encode('{}'),
+      fetch: async (_u, i) => 誤り(i.headers.get('x-goog-api-key') === 断る鍵 ? 403 : 429),
+      待つ: async () => {},
+    });
+    assert.equal(順.返事.status, 429, '順に ' + 断る鍵);
+  }
 });
