@@ -196,8 +196,8 @@ test('既定の行：wrangler.toml の値と違うときだけ書く。鍵の字
     鍵: 3,
     有料: 1,
     有料の模型: ['gemini-4-helium', 'gemini-helium'],
-    同時: [],
-    チャットの有料: '',
+    同時: 本番の設定.CHAT_DOUJI.split(','),
+    チャットの有料: 本番の設定.CHAT_PAID_MODEL,
     有料の上限: 30,
   });
   const 同時に聞く = 既定の値({ ...env, CHAT_DOUJI: 'a, b', CHAT_PAID_MODEL: ' c ', CHAT_PAID_DAILY: '7' });

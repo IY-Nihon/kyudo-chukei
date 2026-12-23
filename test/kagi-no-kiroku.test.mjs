@@ -7,7 +7,7 @@ import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { 上流へ送る, 枠切れを忘れる } from '../src/hontai.mjs';
-import { 中継を立てる, 答え, 断り } from './helpers/chukei.mjs';
+import { 中継を立てる, 同時に聞く形, 答え, 断り } from './helpers/chukei.mjs';
 import { 表の道たち } from './helpers/d1.mjs';
 
 const 道 = (模型) => `/v1beta/models/${模型}:generateContent`;
@@ -158,7 +158,7 @@ test('見回りの行にも入る', async () => {
 });
 
 test('呼んだ記録：2 つ同時に聞く形でも入る。有料の鍵で答えたら 有1。だれも答えなければ空', async () => {
-  const vars = { CHAT_DOUJI: 'gemini-4-hydrogen,gemini-3.6-flash', CHAT_PAID_MODEL: 'gemini-4-helium' };
+  const vars = 同時に聞く形;
   const 無料 = await 中継を立てる({ vars, 上流: 三つめだけ答える });
   await 無料.チャット();
   await 無料.待つ();
