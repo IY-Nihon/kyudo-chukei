@@ -201,10 +201,12 @@ test('既定の行：wrangler.toml の値と違うときだけ書く。鍵の字
     鍵: 3,
     有料: 1,
     有料の模型: ['gemini-4-helium', 'gemini-helium'],
-    同時: { チャット: 本番の設定.CHAT_DOUJI.split(','), 写真: [] },
-    最後の有料: { チャット: 本番の設定.CHAT_PAID_MODEL, 写真: '' },
+    同時: { チャット: 本番の設定.CHAT_DOUJI.split(','), 写真: 本番の設定.SHASHIN_DOUJI.split(',') },
+    最後の有料: { チャット: 本番の設定.CHAT_PAID_MODEL, 写真: 本番の設定.SHASHIN_PAID_MODEL },
     有料の上限: 30,
   });
+  const 写真は順に = 既定の値({ ...env, SHASHIN_DOUJI: undefined, SHASHIN_PAID_MODEL: undefined });
+  assert.deepEqual([写真は順に.同時.写真, 写真は順に.最後の有料.写真], [[], '']);
   const 同時に聞く = 既定の値({
     ...env,
     CHAT_DOUJI: 'a, b',
