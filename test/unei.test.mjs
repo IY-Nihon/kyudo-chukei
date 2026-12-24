@@ -95,11 +95,19 @@ test('設定を読む：止められるのは 4 つ。1 つずつ決まる。形
 test('止め：いま続いているライブも終わらせる印（切る）は、ライブ記録にだけ付く。アプリにも渡す', async () => {
   const 切る = { まで: null, 切る: true };
   const 設定 = await 読む({ 止め: { チャット: 切る, ライブ: { ...切る, まで: 今 + 分 }, 登録: null } });
-  assert.deepEqual(設定.止め, { ...止め無し, チャット: { まで: null }, ライブ: { まで: 今 + 分, 切る: true } });
+  assert.deepEqual(設定.止め, {
+    ...止め無し,
+    チャット: { まで: null },
+    ライブ: { まで: 今 + 分, 切る: true },
+  });
   assert.deepEqual(印を作る(設定, 今).止め.ライブ, { まで: 今 + 分, 切る: true });
   assert.equal(印を作る(設定, 今 + 分).止め.ライブ, null, '終わりを過ぎたら、切る印も無い');
   for (const 値 of [false, 1, 'true', null])
-    assert.deepEqual((await 読む({ 止め: { ライブ: { まで: null, 切る: 値 } } })).止め.ライブ, { まで: null }, String(値));
+    assert.deepEqual(
+      (await 読む({ 止め: { ライブ: { まで: null, 切る: 値 } } })).止め.ライブ,
+      { まで: null },
+      String(値)
+    );
 });
 
 test('設定を読む：帯。文が無ければ出さない。知らない種はお知らせ', async () => {
