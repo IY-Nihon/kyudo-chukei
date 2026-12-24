@@ -63,6 +63,10 @@ DAILY_GROUP = "1000"
 CHAT_DOUJI = "gemini-4-hydrogen,gemini-3.6-flash"
 CHAT_PAID_MODEL = "gemini-4-helium"
 CHAT_PAID_DAILY = "30"
+# 写真の読み取り（記録表・立ち順・予定表）も 2 つの模型に同時に聞き、無料の鍵が全部だめか 30 秒答えなければ有料の鍵でも聞く
+# （2026-12-24 本人。有料の回数の上限は 12/20 から無し）。無ければ MODEL_CHAIN_FIRST → MODEL_CHAIN を順に
+SHASHIN_DOUJI = "gemini-4-helium,gemini-3.6-flash"
+SHASHIN_PAID_MODEL = "gemini-4-helium"
 
 # 人ごとの回数の上限（1分あたり）。鍵を抜かれなくても、1人が回し続けるのを止める
 [[ratelimits]]
