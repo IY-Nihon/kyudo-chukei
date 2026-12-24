@@ -354,7 +354,7 @@ export default {
       体の約束.catch(() => {});
       return 答える(止めの中身({ まで: null }), 503, 許す出どころ);
     }
-    const 効くenv = 効く環境(env, 設定);
+    const 効くenv = 効く環境(env, 設定, 通した団体);
     const 一日 = await 一日の枠に収まるか(効くenv, {
       企画: 本人.aud,
       人: 本人.sub,

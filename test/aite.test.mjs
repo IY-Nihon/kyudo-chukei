@@ -128,6 +128,60 @@ test('だれを止めているかは、アプリへ渡す印（だれでも読�
   assert.doesNotMatch(字, /himitsu|相手/);
 });
 
+// ── 団体ごとの、AI の 1 日の回数（2026-12-25） ──
+
+/** 続けて聞いて、断られるまでに何回通ったか（6 回まで試す） */
+async function 何回通るか(場, 団体) {
+  let 回 = 0;
+  while (回 < 6 && (await 場.チャット({ 頭: { 'X-Kyudo-Group': 団体 } })).status === 200) 回++;
+  return 回;
+}
+
+test('団体の 1 日の回数：その団体だけ、増やすことも減らすこともできる。ほかの団体は、いつもの上限のまま', async () => {
+  const 場 = await 中継を立てる();
+  場.決める('上限', { 団体: 2 });
+  場.決める('相手', {
+    団体: { g1: { 回数: { 団体: 4, まで: null } }, g3: { 回数: { 団体: 1, まで: Date.now() + 60000 } } },
+  });
+  for (const [団体, 回] of [
+    ['g1', 4],
+    ['g2', 2],
+    ['g3', 1],
+  ])
+    assert.equal(await 何回通るか(場, 団体), 回, 団体);
+});
+
+test('団体の 1 日の回数：その団体の 1 人の上限も変えられる。団体の見出しを外しても効く', async () => {
+  const 場 = await 中継を立てる({ 雲: m1の雲, 本人: 匿名 });
+  場.決める('上限', { 人: 2 });
+  場.決める('相手', { 団体: { g1: { 回数: { 人: 3, まで: null } } } });
+  assert.equal(await 何回通るか(場, ''), 3);
+  const r = await 場.チャット();
+  assert.equal(r.status, 429);
+  assert.match((await r.json()).error.message, /人。PerDayPerProject/);
+});
+
+test('団体の 1 日の回数：終わりを過ぎた・形の違うものは、いつもの上限に戻る', async () => {
+  for (const 回数 of [
+    { 団体: 4, まで: Date.now() - 1 },
+    { 団体: 0, まで: null },
+    { 団体: '4', まで: null },
+    { 団体: 100001, まで: null },
+    { 団体: 1.5, まで: null },
+    4,
+    null,
+  ]) {
+    const 場 = await 中継を立てる();
+    場.決める('上限', { 団体: 2 });
+    場.決める('相手', { 団体: { g1: { 回数 } } });
+    assert.equal(await 何回通るか(場, 'g1'), 2, JSON.stringify(回数));
+  }
+  const 終わり無し = await 中継を立てる();
+  終わり無し.決める('上限', { 団体: 2 });
+  終わり無し.決める('相手', { 団体: { g1: { 回数: { 団体: 3 } } } });
+  assert.equal(await 何回通るか(終わり無し, 'g1'), 3, '手で書いた行。終わりが無ければ、消すまで');
+});
+
 // ── 部員のログイン（POST /kojin） ──
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
