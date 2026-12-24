@@ -57,7 +57,8 @@ APPCHECK_SKIP_PROJECTS = ""
 # 目安：AI チャットは 1 問で 2〜4 回、写真の読み取りは 1 枚で数回。10/25〜11/12 の本番は全団体合わせて 1 日 数十回
 DAILY_PERSON = "300"
 DAILY_GROUP = "1000"
-# AI チャットで同時に聞く模型（src/douji.mjs）と、無料の鍵が全部だめなときだけ有料の鍵で聞く模型・1 日の回数（2026-12-24 本人）。
+# AI チャットで同時に聞く模型（src/douji.mjs）と、無料の鍵が全部だめ（枠切れ・混み）か 30 秒たっても
+# 答え始めないときに、最後に有料の鍵で聞く模型・1 日の回数（2026-12-24 本人）。
 # これがあると、1 時間ごとの見回りはしない
 CHAT_DOUJI = "gemini-4-hydrogen,gemini-3.6-flash"
 CHAT_PAID_MODEL = "gemini-4-helium"

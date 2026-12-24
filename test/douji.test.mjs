@@ -101,14 +101,38 @@ test('無料の鍵が全部枠切れ・断りのときだけ、有料の鍵で 1
   );
 });
 
-test('混雑（503）や、片方の模型だけ枠切れのときは、有料の鍵を使わない', async () => {
-  const 混 = await 流す(async (m) => 誤り(m === 'h' ? 503 : 429), { 有料 });
-  assert.equal(混.返事.status, 503);
-  const 片 = await 流す(async (m, k, s) => (m === 'h' ? 誤り(429) : 後で(30, s, () => new Response('s'))), {
-    有料,
-  });
-  assert.equal(片.使った模型, 's');
-  assert.ok(![...混.送った, ...片.送った].some((x) => x.includes('paid')));
+test('混雑（503）でも、無料の鍵で送り尽くしたら最後に有料の鍵で聞く（12/24 本人「最終は有料を使うようにする」）', async () => {
+  const r = await 流す(async (c, 鍵) => (鍵 === 'paid' ? new Response('ok') : 誤り(503)), { 有料 });
+  assert.equal(r.返事.status, 200);
+  assert.equal(r.使った模型, 有料.候補.模型);
+  assert.ok(r.送った.findIndex((x) => x.includes('paid')) === r.送った.length - 1, '無料が先');
+});
+
+test('無料の鍵が待っても答え始めなければ有料でも聞き、先に答えたほうを使う。間に合えば有料は使わない', async () => {
+  const 後で = (ms, 返事) => new Promise((r) => setTimeout(() => r(返事), ms));
+  const 流 = (無料ms, 有料ms, 他 = {}) =>
+    流す((c, 鍵) => (鍵 === 'paid' ? 後で(有料ms, new Response('有料')) : 後で(無料ms, new Response('無料'))), {
+      有料,
+      有料までの間: 60,
+      全体の上限: 1000,
+      ...他,
+    });
+  const 早い = await 流(10, 10);
+  assert.equal(await 早い.返事.text(), '無料');
+  assert.ok(!早い.送った.some((x) => x.includes('paid')));
+  const 遅い = await 流(600, 10);
+  assert.equal(await 遅い.返事.text(), '有料');
+  assert.equal(遅い.止まった.length >= 2, true, '無料の列は止める');
+  assert.equal(await (await 流(150, 600)).返事.text(), '無料');
+  // 有料の 1 日の上限なら、無料の答えを待ち続ける
+  const 上限 = await 流(200, 10, { 有料: { ...有料, 送ってよいか: async () => false } });
+  assert.equal(await 上限.返事.text(), '無料');
+});
+
+test('頼みの形がおかしい（400）ときは、有料の鍵でも聞かない', async () => {
+  const r = await 流す(async () => 誤り(400), { 有料 });
+  assert.equal(r.返事.status, 400);
+  assert.ok(!r.送った.some((x) => x.includes('paid')));
 });
 
 test('有料の鍵もだめなら、その返事を返す（送り直しを続けない）', async () => {
@@ -229,14 +253,20 @@ test('1 分の上限 → 混み → 1 日の上限 の順でも、1 分のほう
   assert.ok(!r.送った.some((x) => x.includes('paid')));
 });
 
-test('枠切れの鍵を 2 度数えない：混んでいるだけの鍵が残っていれば有料に進まず、枠切れの鍵にも送り直さない（12/24）', async () => {
-  const r = await 流す(async (c, 鍵) => (鍵 === 'k1' ? 誤り(503) : 上限の返事('Day')), {
+test('枠切れの鍵を 2 度数えない：混んでいるだけの鍵で待ち続け、有料は最後だけ（12/24）', async () => {
+  const r = await 流す(async (c, 鍵) => (鍵 === 'paid' ? new Response('ok') : 鍵 === 'k1' ? 誤り(503) : 上限の返事('Day')), {
     候補: 候補.slice(0, 1),
     鍵たち: ['k0', 'k1'],
     始めの鍵: 0,
     有料,
   });
-  assert.equal(r.返事.status, 503);
-  assert.ok(!r.送った.some((x) => x.includes('paid')));
+  assert.equal(r.返事.status, 200);
+  assert.equal(r.送った.filter((x) => x.includes('k1')).length, 11);
   assert.equal(r.送った.filter((x) => x.includes('k0')).length, 1);
+});
+
+test('片方の模型だけ枠切れで、もう片方が間に合って答えるなら、有料の鍵は使わない', async () => {
+  const r = await 流す(async (m, k, s) => (m === 'h' ? 誤り(429) : 後で(30, s, () => new Response('s'))), { 有料 });
+  assert.equal(r.使った模型, 's');
+  assert.ok(!r.送った.some((x) => x.includes('paid')));
 });
