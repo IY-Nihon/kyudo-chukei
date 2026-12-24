@@ -13,10 +13,15 @@ export const 全体の上限 = 60000;
 /** 無料の鍵でこの長さまで答え始めなければ、有料の鍵でも聞く（ミリ秒。12/24 本人「最終は有料を使うようにする」）。
  *  無料の列も待ち続け、先に答え始めたほうを使う */
 export const 有料までの間 = 30000;
+/** 写真の読み取りで、この長さまで答えなければ、待ったまま別の鍵でもう 1 つ送る（ミリ秒。12/24 本人「うん」）。
+ *  helium は同じ写真でも 5 秒のときと 86 秒のときがあり、送り直すと早く返ることが多かった */
+export const 送り足す間 = 15000;
 /** 混み（503）で送り直す前に待つ長さ。最後の値を繰り返す */
 export const 混みの間 = [1000, 2000, 4000, 8000];
 /** 1 つの列で送る回数の上限（Workers の無料枠は 1 回の呼び出しで外へ 50 まで） */
 export const 列の送る上限 = 12;
+/** 送り足した列で送る回数の上限 */
+export const 足した列の送る上限 = 4;
 /** 有料の鍵で送る回数の上限（1 往復。混みの送り直しも 1 回と数える） */
 export const 有料の送る上限 = 3;
 
@@ -35,7 +40,8 @@ export async function 分の上限か(返事) {
  * @param {{候補:{模型:string,道:string}[], 鍵たち:string[], 始めの鍵:number,
  *   一回送る:(候補:any, 鍵:string, signal:AbortSignal)=>Promise<Response>, 送り直す訳:(r:any)=>Promise<string|null>,
  *   有料?:{候補:{模型:string,道:string}, 鍵たち:string[], 送ってよいか?:()=>Promise<boolean>}|null, 締め切りの返事:()=>Response, 断られた鍵?:(番:number, 返事:Response)=>void,
- *   待つ?:(ms:number)=>Promise<void>, 全体の上限?:number}} 注文
+ *   待つ?:(ms:number)=>Promise<void>, 全体の上限?:number, 有料までの間?:number, 送り足す間?:number}} 注文
+ *   送り足す間 … あれば、この長さまで答えないとき、まだ待っている模型へ別の鍵でもう 1 つ送る（写真だけ）
  *   一回送る は、流し読みなら最初の塊が来てから返す。
  *   有料 … 無料の鍵が全部だめ（枠切れ・断り・混み）のときと、有料までの間 を過ぎても答え始めないときに、有料の鍵で 1 つの模型に聞く
  *   送ってよいか … 有料の鍵で送るたびに先に聞く（1 日の上限。src/ichinichi.mjs）。だめなら無料の鍵の返事を返す
@@ -51,26 +57,31 @@ export async function 同時に送る(注文) {
   let 決まった = false;
   let 時間切れ = false;
   let 形がだめ = false; // 400・404。有料で聞いても同じ
-  const 止めたち = [...候補, null].map(() => new AbortController());
+  const 止めたち = [...候補, null, null].map(() => new AbortController()); // 有料の列・送り足す列のぶんも
+  const 様子 = []; // 無料の列がいま使っている鍵と、だめだった鍵
   const 捨てる = async (返事) => {
     if (返事 && 返事.body) await 返事.body.cancel().catch(() => {});
   };
   const 終わったか = () => 決まった || 時間切れ;
   const 断り = (x) => x.status === 403 || x.status === 401;
 
-  const 列 = async (一つ, 順, 鍵たち, 有料か = false) => {
+  const 列 = async (一つ, 順, 鍵たち, 有料か = false, 足す = null) => {
     // 列ごとに違う鍵から始める（同じ鍵の 1 分の枠を 2 つで食わない）
-    let 番 = 有料か ? 0 : (注文.始めの鍵 + 順) % 鍵たち.length;
+    let 番 = 足す ? 足す.番 : 有料か ? 0 : (注文.始めの鍵 + 順) % 鍵たち.length;
     // だめ（枠切れ・断り）だった鍵。同じ鍵を 2 度数えると、混んでいるだけの鍵が残っているのに「全部だめ」になり、
     // 有料の鍵で聞いてしまう（2026-12-24）
-    const だめな鍵 = new Set();
+    const だめな鍵 = new Set(足す ? 足す.だめな鍵 : []);
+    const 今 = { 番, だめな鍵, 終わり: false };
+    if (!有料か) 様子[順] = 今;
+    const 上限 = 有料か ? 有料の送る上限 : 足す ? 足した列の送る上限 : 列の送る上限;
     let 混み = 0;
     let 最後 = null;
     let 鍵切れ = false;
-    for (let 回 = 0; 回 < (有料か ? 有料の送る上限 : 列の送る上限) && !終わったか(); 回++) {
+    for (let 回 = 0; 回 < 上限 && !終わったか(); 回++) {
       if (有料か && 注文.有料.送ってよいか && !(await 注文.有料.送ってよいか())) break;
       if (終わったか()) break;
       const 使った = 番;
+      今.番 = 番;
       let 返事 = null;
       let 訳 = null;
       送った回数++;
@@ -89,7 +100,7 @@ export async function 同時に送る(注文) {
       if (返事 && 返事.ok && !返事.空の流れ) {
         決まった = true;
         止めたち.forEach((x, i) => i !== 順 && x.abort());
-        return { 返事, 使った: 有料か ? -1 : 使った, 使った模型: 一つ.模型, 有料: 有料か };
+        return { 返事, 使った: 有料か ? -1 : 使った, 使った模型: 一つ.模型, 有料: 有料か, 足した: !!足す };
       }
       if (!有料か && 返事 && 訳 === '鍵' && 返事.status !== 429 && 注文.断られた鍵)
         注文.断られた鍵(使った, 返事.clone());
@@ -119,7 +130,30 @@ export async function 同時に送る(注文) {
         break;
       } // 体がおかしい（400）・模型が無い（404）は送り直しても同じ
     }
+    今.終わり = true;
     return 終わったか() ? null : { だめ: true, 鍵切れ, ...(最後 || {}) };
+  };
+
+  // 送り足す列：しばらく答えなければ、まだ待っている模型の先頭へ、別の鍵で送る。
+  // 先に元の列が全部だめになったら、送らずに終わる（待たせない）
+  let 足す時計;
+  const 送り足す = async (元の列たち) => {
+    const 来た = await Promise.race([
+      Promise.all(元の列たち),
+      new Promise((r) => {
+        足す時計 = setTimeout(() => r('遅い'), 注文.送り足す間);
+      }),
+    ]);
+    if (来た !== '遅い' || 終わったか() || 形がだめ) return { だめ: true };
+    for (let i = 0; i < 候補.length; i++) {
+      if (様子[i].終わり) continue;
+      for (let j = 1; j < 鍵たち.length; j++) {
+        const 番 = (様子[i].番 + j) % 鍵たち.length;
+        if (!様子[i].だめな鍵.has(番))
+          return 列(候補[i], 候補.length + 1, 鍵たち, false, { 番, だめな鍵: 様子[i].だめな鍵 });
+      }
+    }
+    return { だめ: true }; // 使える別の鍵が無い
   };
 
   let 時計;
@@ -146,7 +180,8 @@ export async function 同時に送る(注文) {
     });
   let 有料の時計;
   const 進める = async () => {
-    const 無料の走り = 走らせる(候補.map((x, i) => 列(x, i, 鍵たち)));
+    const 元の列たち = 候補.map((x, i) => 列(x, i, 鍵たち));
+    const 無料の走り = 走らせる(注文.送り足す間 ? [...元の列たち, 送り足す(元の列たち)] : 元の列たち);
     if (!注文.有料 || !注文.有料.鍵たち.length) return 無料の走り;
     const 有料で聞く = () => 走らせる([列(注文.有料.候補, 候補.length, 注文.有料.鍵たち, true)]);
     const 遅い = new Promise((r) => {
@@ -170,6 +205,7 @@ export async function 同時に送る(注文) {
   const 結果 = await Promise.race([進める(), 締め切り]);
   clearTimeout(時計);
   clearTimeout(有料の時計);
+  clearTimeout(足す時計);
   const 数 = () => ({ 送った回数, 混んだ, 遅かった: 0 });
   if (結果 === '締め切り')
     return {
