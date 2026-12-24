@@ -57,7 +57,16 @@ import { 期限を延ばす } from './enchou.mjs';
 import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
-import { 設定を読む, 印を作る, 止めているか, 止めの中身, 効く環境 } from './unei.mjs';
+import {
+  設定を読む,
+  印を作る,
+  止めているか,
+  止めの中身,
+  効く環境,
+  団体を止めているか,
+  部員を止めているか,
+  部員を選んでいるか,
+} from './unei.mjs';
 import { 回数を受ける, 古い回数を消す } from './kaisu.mjs';
 
 const 公開鍵の場所 =
@@ -339,6 +348,12 @@ export default {
     // 見出しが無いときは、通すときに名簿から見つけた団体で数える（見出しを外すと団体の上限が効かなかった。S4）
     const 付いた団体 = request.headers.get('X-Kyudo-Group') || 通した団体 || '';
     const 設定 = await 設定の約束;
+    // 運営者が、この団体かこの人の AI を止めている（src/unei.mjs の 相手）。1 日の回数にも数えない
+    const 端末の印 = request.headers.get('X-Firebase-AppCheck') || '';
+    if (await 相手を止めているか(設定, 通した団体, 本人, 本人として読む(本人, 証, 端末の印))) {
+      体の約束.catch(() => {});
+      return 答える(止めの中身({ まで: null }), 503, 許す出どころ);
+    }
     const 効くenv = 効く環境(env, 設定);
     const 一日 = await 一日の枠に収まるか(効くenv, {
       企画: 本人.aud,
@@ -1784,21 +1799,7 @@ export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
       return 答え(控え);
     }
   }
-  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
-  const 読む =
-    道具.読む ||
-    ((道, 中身) =>
-      fetch(根 + 道, {
-        method: 中身 ? 'POST' : 'GET',
-        // 端末の App Check の印をそのまま添える。Firestore で App Check を強いると、印の無い読みは断られ、
-        // 全員が「通さない」になる（2026-11-13。強いる前に気づいた）
-        headers: {
-          Authorization: 'Bearer ' + 証,
-          'Content-Type': 'application/json',
-          ...(道具.印 ? { 'X-Firebase-AppCheck': 道具.印 } : {}),
-        },
-        body: 中身 ? JSON.stringify(中身) : undefined,
-      }));
+  const 読む = 道具.読む || 本人として読む(本人, 証, 道具.印);
   let 通す;
   let 見つけた団体 = 団体;
   try {
@@ -1824,6 +1825,42 @@ export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
     if (道具.待たずに) 道具.待たずに(書く);
   }
   return 答え(新);
+}
+
+/** その人の証で Firestore を読む口。(道, 問い?) → Response */
+function 本人として読む(本人, 証, 印) {
+  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
+  return (道, 中身) =>
+    fetch(根 + 道, {
+      method: 中身 ? 'POST' : 'GET',
+      // 端末の App Check の印をそのまま添える。Firestore で App Check を強いると、印の無い読みは断られ、
+      // 全員が「通さない」になる（2026-11-13。強いる前に気づいた）
+      headers: {
+        Authorization: 'Bearer ' + 証,
+        'Content-Type': 'application/json',
+        ...(印 ? { 'X-Firebase-AppCheck': 印 } : {}),
+      },
+      body: 中身 ? JSON.stringify(中身) : undefined,
+    });
+}
+
+/**
+ * 運営者が、この団体か、この部員の AI を止めているか。部員がだれかは、止めた人のいる団体のときだけ、所属の証を読んで見分ける。
+ * 証がもう無い人は、ログインを止められて証を消された人とみなす（通してよい人かの控えは 10 分残る）。
+ * Firestore に届かないときは止めない（同じ団体の、止めていない人まで使えなくなる）
+ */
+async function 相手を止めているか(設定, 団体, 本人, 読む) {
+  if (団体を止めているか(設定, 団体, 'AI')) return true;
+  if (本人.firebase?.sign_in_provider !== 'anonymous' || !部員を選んでいるか(設定, 団体)) return false;
+  try {
+    const r = await 読む(`/member_claims/${encodeURIComponent(本人.sub)}`);
+    if (r.status >= 500 || r.status === 429) throw new Error('届かない ' + r.status);
+    if (!r.ok) return true;
+    return 部員を止めているか(設定, 団体, (await r.json()).fields?.memberId?.stringValue, 'AI');
+  } catch (e) {
+    console.warn('所属の証を読めず、止めている部員か分かりませんでした', e && e.message);
+    return false;
+  }
 }
 
 /** 団体が分かっているとき：その人の証で groups/{団体} を 1 回読めるか（決まりが決める） */

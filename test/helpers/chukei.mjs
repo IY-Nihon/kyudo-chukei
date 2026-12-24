@@ -6,6 +6,7 @@
  *   const 場 = await 中継を立てる({ vars, 移す, 上流 });
  *   const r = await 場.チャット();          … AI チャットの 1 回
  *   場.送った                               … Gemini へ送ったもの（{ 模型, 鍵, 種, 体 }）
+ *   場.読んだ                               … Firestore へ聞いた道（文書の根から）
  *   await 場.待つ();                        … waitUntil に預けた書き込みが終わるまで
  */
 import { readFileSync } from 'node:fs';
@@ -47,7 +48,9 @@ const 公開鍵 = {
   alg: 'RS256',
   use: 'sig',
 };
-export async function 証を作る(人 = 'hito') {
+/** 部員（匿名の口座）の証に足すもの */
+export const 匿名 = { firebase: { sign_in_provider: 'anonymous' } };
+export async function 証を作る(人 = 'hito', 足す = {}) {
   const 秒 = Math.floor(Date.now() / 1000);
   const 字 = `${b64({ alg: 'RS256', kid: 'a', typ: 'JWT' })}.${b64({
     aud: 企画,
@@ -55,6 +58,7 @@ export async function 証を作る(人 = 'hito') {
     sub: 人,
     iat: 秒,
     exp: 秒 + 3600,
+    ...足す,
   })}`;
   const 署名 = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', 組.privateKey, new TextEncoder().encode(字));
   return `${字}.${Buffer.from(署名).toString('base64url')}`;
@@ -71,10 +75,18 @@ export const 答え = (種, 字 = 'はい') => {
 export const 断り = (状態, 文 = '') =>
   new Response(JSON.stringify({ error: { code: 状態, message: 文 } }), { status: 状態 });
 
-export async function 中継を立てる({ vars = {}, 移す, 上流 = ({ 種 }) => 答え(種) } = {}) {
+/** 雲 … Firestore の代わり（道 → Response）・本人 … ログインの証に足すもの */
+export async function 中継を立てる({
+  vars = {},
+  移す,
+  上流 = ({ 種 }) => 答え(種),
+  雲 = () => new Response('{}'),
+  本人,
+} = {}) {
   for (const f of [枠切れを忘れる, 答えた模型を忘れる, 通す控えを忘れる, 設定の控えを忘れる]) f();
   const D1 = D1を作る(移す);
   const 送った = [];
+  const 読んだ = [];
   const 預けた = [];
   const env = {
     ...本番の設定,
@@ -92,7 +104,11 @@ export async function 中継を立てる({ vars = {}, 移す, 上流 = ({ 種 })
       return new Response(JSON.stringify({ keys: [公開鍵] }), {
         headers: { 'Cache-Control': 'max-age=3600' },
       });
-    if (url.hostname === 'firestore.googleapis.com') return new Response('{}');
+    if (url.hostname === 'firestore.googleapis.com') {
+      const 道 = decodeURIComponent(url.pathname.replace(/^.*\/documents/, ''));
+      読んだ.push(道);
+      return 雲(道);
+    }
     if (url.hostname !== 'generativelanguage.googleapis.com') throw new Error('知らない所へ: ' + url);
     const m = url.pathname.match(/models\/([^:]+):(\w+)/);
     const 要求 = {
@@ -105,7 +121,7 @@ export async function 中継を立てる({ vars = {}, 移す, 上流 = ({ 種 })
     return 上流(要求, 送った.length);
   };
   const ctx = { waitUntil: (p) => 預けた.push(p) };
-  const 証 = await 証を作る();
+  const 証 = await 証を作る('hito', 本人);
   const 呼ぶ = (道, { 方法 = 'GET', 体, 頭 = {}, 証なし = false } = {}) =>
     本体.fetch(
       new Request('https://chukei.example' + 道, {
@@ -130,6 +146,7 @@ export async function 中継を立てる({ vars = {}, 移す, 上流 = ({ 種 })
     env,
     D1,
     送った,
+    読んだ,
     呼ぶ,
     チャット: ({ 模型 = 'gemini-3.6-flash', 頭 } = {}) =>
       頼む(模型, '流し読み', { systemInstruction: { parts: [{ text: '弓道' }] }, contents: 発言 }, 頭),
