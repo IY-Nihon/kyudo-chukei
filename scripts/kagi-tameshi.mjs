@@ -3,6 +3,7 @@
  *
  *   node scripts/kagi-tameshi.mjs           … 確かめて、聞いてから入れる
  *   node scripts/kagi-tameshi.mjs --miru    … 確かめるだけ
+ *   node scripts/kagi-tameshi.mjs --stg     … 検証環境に入れる（本番には触らない）
  *
  * 鍵を持っている人が自分の端末で動かす。貼った鍵は画面に出さず、ファイルにも残さない。出すのは番号と終わりの 4 字だけ。
  * 1 本につき模型ごとに 1 回だけ短く聞く（無料枠を 1 回ずつ使う）。
@@ -112,6 +113,9 @@ export function 登録できるか(版たち, 配信) {
 }
 
 async function 動かす() {
+  const 検証か = process.argv.includes('--stg');
+  const 行き先 = 検証か ? '検証環境' : '本番';
+  const 環境 = 検証か ? '--env stg' : '--env=""';
   console.log('Gemini の無料の鍵を全部貼って、Enter を 2 回押してください（画面には出ません。, でも改行でも区切れます）。');
   const 鍵たち = 鍵を取り出す(await 隠して読む());
   if (!鍵たち.length) return console.log('鍵が見つかりませんでした。');
@@ -130,24 +134,24 @@ async function 動かす() {
   let できる = false;
   try {
     できる = 登録できるか(
-      JSON.parse(wrangler('versions list --json --env=""').stdout),
-      JSON.parse(wrangler('deployments status --json --env=""').stdout)
+      JSON.parse(wrangler(`versions list --json ${環境}`).stdout),
+      JSON.parse(wrangler(`deployments status --json ${環境}`).stdout)
     );
   } catch {
-    return console.log('本番の中継の様子を確かめられなかったので、登録しませんでした。');
+    return console.log(行き先 + 'の中継の様子を確かめられなかったので、登録しませんでした。');
   }
   if (!できる)
     return console.log('まだ登録できません：配っていない新しい版があります。中継を配信してから、もう一度動かしてください。');
   const 答え = await 答えを読む(
-    `本番の GEMINI_API_KEYS を、この ${良い.length} 本に入れ替えます（すぐ効きます）。よければ yes と打ってください：`
+    `${行き先}の GEMINI_API_KEYS を、この ${良い.length} 本に入れ替えます（すぐ効きます）。よければ yes と打ってください：`
   );
   if (答え !== 'yes') return console.log('登録しませんでした。');
-  const r = wrangler('secret put GEMINI_API_KEYS --env=""', 良い.join(','));
+  const r = wrangler(`secret put GEMINI_API_KEYS ${環境}`, 良い.join(','));
   if (r.status !== 0) {
     console.log('登録できませんでした。');
     console.log(String(r.stderr || r.stdout).slice(0, 600));
     process.exitCode = 1;
-  } else console.log(`登録しました（${良い.length} 本）。`);
+  } else console.log(`${行き先}に登録しました（${良い.length} 本）。`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
