@@ -43,6 +43,13 @@ test('写真を止める：生成・判定・指示文の無い流し読みを�
   assert.equal((await 場.チャット()).status, 200);
 });
 
+test('ライブ記録と新しい登録を止めても、AI は止まらない', async () => {
+  const 場 = await 中継を立てる();
+  場.決める('止め', { ライブ: { まで: null }, 登録: { まで: null } });
+  assert.equal((await 場.チャット()).status, 200);
+  assert.equal((await 場.写真()).status, 200);
+});
+
 test('止めの終わりを過ぎたら通る', async () => {
   const 場 = await 中継を立てる();
   場.決める('止め', { チャット: { まで: Date.now() - 1 }, 写真: { まで: Date.now() - 1 } });

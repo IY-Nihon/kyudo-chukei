@@ -12,10 +12,11 @@ import { 中継を立てる, 本番の設定, 出どころ } from './helpers/chu
 
 const 今 = Date.UTC(2026, 11, 23, 3);
 const 分 = 60000;
+const 止め無し = { チャット: null, 写真: null, ライブ: null, 登録: null };
 const 何もない = {
   読めた: true,
   帯: null,
-  止め: { チャット: null, 写真: null },
+  止め: 止め無し,
   お知らせ: [],
   順: { チャット: null, 写真: null },
   上限: { 人: null, 団体: null, 有料: null },
@@ -71,7 +72,24 @@ test('設定を読む：1 つの行が壊れていても、ほかの行は効く
     上限: '"300"',
     止め: { チャット: { まで: 今 + 分 } },
   });
-  assert.deepEqual(出, { ...何もない, 止め: { チャット: { まで: 今 + 分 }, 写真: null } });
+  assert.deepEqual(出, { ...何もない, 止め: { ...止め無し, チャット: { まで: 今 + 分 } } });
+});
+
+test('設定を読む：止められるのは 4 つ。1 つずつ決まる。形の違うものと、知らないものは捨てる', async () => {
+  const 止め = {
+    チャット: null,
+    写真: { まで: '夜' },
+    ライブ: { まで: 今 + 分, ほか: 1 },
+    登録: { まで: null },
+    記録: { まで: null },
+  };
+  assert.deepEqual((await 読む({ 止め })).止め, {
+    チャット: null,
+    写真: { まで: null },
+    ライブ: { まで: 今 + 分 },
+    登録: { まで: null },
+  });
+  assert.deepEqual((await 読む({ 止め: { ライブ: true, 登録: 5 } })).止め, 止め無し);
 });
 
 test('設定を読む：帯。文が無ければ出さない。知らない種はお知らせ', async () => {
@@ -138,17 +156,20 @@ test('印：終わりを過ぎた帯と止めは出さない。終わりが無�
   assert.deepEqual(印を作る(設定, 後), {
     今: 後,
     帯: null,
-    止め: { チャット: null, 写真: { まで: 今 + 2 * 分 } },
+    止め: { ...止め無し, 写真: { まで: 今 + 2 * 分 } },
     お知らせ: [],
   });
-  assert.deepEqual(印を作る(設定, 今 + 2 * 分).止め, { チャット: null, 写真: null });
+  assert.deepEqual(印を作る(設定, 今 + 2 * 分).止め, 止め無し);
   assert.deepEqual(止めているか(設定, 'チャット', 今), { まで: 今 + 分 });
   assert.equal(止めているか(設定, 'チャット', 後), null);
-  const 消すまで = await 読む({ 帯: { ...帯, まで: null }, 止め: { 写真: { まで: null } } });
+  const 消すまで = await 読む({
+    帯: { ...帯, まで: null },
+    止め: { 写真: { まで: null }, ライブ: { まで: null }, 登録: { まで: 今 + 分 } },
+  });
   assert.deepEqual(印を作る(消すまで, 今 + 400 * 24 * 60 * 分), {
     今: 今 + 400 * 24 * 60 * 分,
     帯: { ...帯, まで: null },
-    止め: { チャット: null, 写真: { まで: null } },
+    止め: { ...止め無し, 写真: { まで: null }, ライブ: { まで: null } },
     お知らせ: [],
   });
 });
@@ -236,6 +257,7 @@ test('GET /shirase：証が無くても返る。1 分だけ控えてよい', asy
   const 場 = await 中継を立てる();
   場.決める('帯', { id: 'a', 文: 'こんにちは', 種: 'お知らせ', まで: null });
   場.決める('有料', { 使わない: true });
+  場.決める('止め', { ライブ: { まで: null } });
   const r = await 場.呼ぶ('/shirase', { 証なし: true });
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('Cache-Control'), 'max-age=60');
@@ -245,7 +267,7 @@ test('GET /shirase：証が無くても返る。1 分だけ控えてよい', asy
   // 帯・止め・お知らせだけ。上限や順は外へ出さない
   assert.deepEqual(中, {
     帯: { id: 'a', 文: 'こんにちは', 種: 'お知らせ', まで: null },
-    止め: { チャット: null, 写真: null },
+    止め: { ...止め無し, ライブ: { まで: null } },
     お知らせ: [],
   });
   const よそ = await 場.呼ぶ('/shirase', { 証なし: true, 頭: { Origin: 'https://evil.example' } });
