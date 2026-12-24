@@ -276,3 +276,20 @@ test('どの鍵も 1 分の上限なら有料の鍵で聞く。有料が 1 日�
   assert.match(await 上限.返事.text(), /PerMinute/);
   assert.ok(!上限.送った.some((x) => x.includes('paid')));
 });
+
+test('有料と同じ模型の無料の鍵が全部枠切れなら、30 秒待たずに有料の鍵で聞く。もう片方が先に答えたらそちら（写真。12/24）', async () => {
+  const 写真 = { 候補: ['p', 's'].map((模型) => ({ 模型, 道: '/' + 模型 })), 有料, 有料までの間: 3000, 全体の上限: 5000 };
+  const 台 = (無料ms, 有料ms) => async (m, k, s) =>
+    k === 'paid' ? 後で(有料ms, s, () => new Response('有料')) : m === 'p' ? 誤り(429) : 後で(無料ms, s, () => new Response('無料'));
+  const 始め = Date.now();
+  const r = await 流す(台(2000, 10), 写真);
+  assert.equal(await r.返事.text(), '有料');
+  assert.ok(Date.now() - 始め < 1000, '30 秒を待たない');
+  assert.equal(await (await 流す(台(10, 1500), 写真)).返事.text(), '無料');
+  // 混み（503）だけなら、まだ枠があるので有料は待つ
+  const 混 = await 流す(async (m, k, s) => (m === 'p' ? 後で(5, s, () => 誤り(503)) : 後で(60, s, () => new Response('無料'))), 写真);
+  assert.ok(!混.送った.some((x) => x.includes('paid')));
+  // AI チャットのように模型が違えば、片方が枠切れでも有料はまだ使わない
+  const 違う = await 流す(async (m, k, s) => (m === 'h' ? 誤り(429) : 後で(60, s, () => new Response('無料'))), { 有料, 有料までの間: 3000 });
+  assert.ok(!違う.送った.some((x) => x.includes('paid')));
+});
