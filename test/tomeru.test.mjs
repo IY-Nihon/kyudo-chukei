@@ -7,7 +7,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { 中継を立てる, 本番の設定, 同時に聞く形, 答え, 断り } from './helpers/chukei.mjs';
+import { 中継を立てる, 本番の設定, 同時に聞く形, 写真も同時に聞く形, 答え, 断り } from './helpers/chukei.mjs';
 
 const 分 = 60000;
 const 時間 = 60 * 分;
@@ -226,6 +226,30 @@ test('2 つ同時に聞く形：チャットで有料の鍵を使う 1 日の回
   };
   assert.equal(await 使った回数(null), 3, 'いつもは 30 回まで');
   assert.equal(await 使った回数(2), 2);
+});
+
+test('写真も 2 つ同時に聞く形：止める・決めた順・有料の鍵を使わない が効く。有料は、1 日の回数で断らない', async () => {
+  const 聞いた = async (key, 値, 上流 = 全部だめ) => {
+    const 場 = await 中継を立てる({ vars: 写真も同時に聞く形, 上流 });
+    if (key) 場.決める(key, 値);
+    const r = await 場.写真();
+    return { 場, 状態: r.status, 有料: 場.送った.filter((x) => x.鍵 === 'paid1').map((x) => x.模型) };
+  };
+  const 順なし = await 聞いた();
+  assert.deepEqual(模型たち(順なし.場).sort(), ['gemini-3.6-flash', 'gemini-4-helium']);
+  const 止めた = await 聞いた('止め', { 写真: { まで: null } });
+  assert.deepEqual([止めた.状態, 止めた.場.送った], [503, []]);
+  const 決めた = await 聞いた('順', { 写真: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-helium'] });
+  assert.deepEqual(模型たち(決めた.場).sort(), ['gemini-3.6-flash', 'gemini-3.8-flash']);
+  assert.deepEqual((await 聞いた('上限', { 有料: 1 }, 上限切れ)).有料, ['gemini-4-helium']);
+  assert.deepEqual((await 聞いた('有料', { 使わない: true }, 上限切れ)).有料, []);
+  // 写真の有料は、チャットの 1 日の回数に数えない・その回数で断らない
+  const 場 = await 中継を立てる({
+    vars: 写真も同時に聞く形,
+    上流: ({ 鍵, 種 }) => (鍵 === 'paid1' ? 答え(種) : 断り(429, 'quota')),
+  });
+  場.決める('上限', { 有料: 1 });
+  for (let i = 0; i < 2; i++) assert.equal((await 場.写真()).status, 200);
 });
 
 test('決めた順（チャット）：有料の鍵で使う模型を足しても、有料の鍵では聞かない（この道は 1 日の回数を数えない）', async () => {

@@ -74,9 +74,12 @@ export function 既定の値(env) {
     鍵: 並びにする(`${env.GEMINI_API_KEY || ''},${env.GEMINI_API_KEYS || ''}`).length,
     有料: 並びにする(env.GEMINI_PAID_KEYS).length,
     有料の模型: 並びにする(env.PAID_MODELS),
-    // チャットで同時に聞く模型（src/douji.mjs。空なら 1 つずつ順に）と、そのとき無料の鍵が尽きたら有料の鍵で聞く模型
-    同時: 並びにする(env.CHAT_DOUJI),
-    チャットの有料: String(env.CHAT_PAID_MODEL || '').trim(),
+    // 同時に聞く模型（src/douji.mjs。空なら 1 つずつ順に）と、そのとき最後に有料の鍵で聞く模型
+    同時: { チャット: 並びにする(env.CHAT_DOUJI), 写真: 並びにする(env.SHASHIN_DOUJI) },
+    最後の有料: {
+      チャット: String(env.CHAT_PAID_MODEL || '').trim(),
+      写真: String(env.SHASHIN_PAID_MODEL || '').trim(),
+    },
     有料の上限: 上限を読む(env.CHAT_PAID_DAILY, 既定の有料の上限),
   };
 }

@@ -179,6 +179,10 @@ CHAT_DOUJI = "gemini-4-hydrogen,gemini-3.6-flash"
 # 検証用の中継には有料の鍵を置いていないので、置くまでは無料の鍵の返事（今日の上限）のまま
 CHAT_PAID_MODEL = "gemini-4-helium"
 CHAT_PAID_DAILY = "30"
+# 写真の読み取りで同時に聞く模型と、最後に有料の鍵で聞く模型（2026-12-24 本人「うん測って」。測るため検証環境だけ）。
+# 無ければ上の MODEL_CHAIN_FIRST → MODEL_CHAIN を順に
+SHASHIN_DOUJI = "gemini-4-helium,gemini-3.6-flash"
+SHASHIN_PAID_MODEL = "gemini-4-helium"
 APPCHECK_MODE = "enforce"
 # 検証環境の束には App Check の鍵を入れていない
 APPCHECK_SKIP_PROJECTS = "kyudoscoremanager-stg"

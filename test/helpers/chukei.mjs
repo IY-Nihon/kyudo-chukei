@@ -1,7 +1,7 @@
 /**
  * 中継を丸ごと動かす場。本物の src/hontai.mjs の fetch・scheduled を、作った鍵で署名したログインの証・D1 の代わり・
  * 偽の Google で呼ぶ。設定は wrangler.toml の [vars]（本番の値）を使うので、並びや上限の書き違いも検査に掛かる。
- * ただし AI チャットは順に聞く形にしておく。本番の、同時に聞く形は vars に 同時に聞く形 を渡す。
+ * ただし AI は順に聞く形にしておく。本番のチャットの、同時に聞く形は vars に 同時に聞く形 を渡す（写真は 写真も同時に聞く形）。
  *
  *   const 場 = await 中継を立てる({ vars, 移す, 上流 });
  *   const r = await 場.チャット();          … AI チャットの 1 回
@@ -28,6 +28,11 @@ export const 本番の設定 = Object.fromEntries(
 export const 同時に聞く形 = {
   CHAT_DOUJI: 本番の設定.CHAT_DOUJI,
   CHAT_PAID_MODEL: 本番の設定.CHAT_PAID_MODEL,
+};
+/** 写真の読み取りの、2 つの模型に同時に聞く形（2026-12-24 は検証環境だけの値） */
+export const 写真も同時に聞く形 = {
+  SHASHIN_DOUJI: 'gemini-4-helium,gemini-3.6-flash',
+  SHASHIN_PAID_MODEL: 'gemini-4-helium',
 };
 
 const b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -92,6 +97,8 @@ export async function 中継を立てる({
     ...本番の設定,
     CHAT_DOUJI: '',
     CHAT_PAID_MODEL: '',
+    SHASHIN_DOUJI: '',
+    SHASHIN_PAID_MODEL: '',
     APPCHECK_MODE: 'log',
     GEMINI_API_KEYS: 'free1,free2,free3',
     GEMINI_PAID_KEYS: 'paid1',

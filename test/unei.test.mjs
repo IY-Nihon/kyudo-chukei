@@ -106,7 +106,11 @@ test('設定を読む：上限は 1〜100000 の整数だけ', async () => {
     有料: 5,
   });
   for (const だめ of [0, -1, 1.5, '300', 100001, null])
-    assert.deepEqual((await 読む({ 上限: { 人: だめ, 団体: だめ, 有料: だめ } })).上限, 何もない.上限, String(だめ));
+    assert.deepEqual(
+      (await 読む({ 上限: { 人: だめ, 団体: だめ, 有料: だめ } })).上限,
+      何もない.上限,
+      String(だめ)
+    );
 });
 
 test('設定を読む：有料の鍵を使わない', async () => {
@@ -197,12 +201,22 @@ test('既定の行：wrangler.toml の値と違うときだけ書く。鍵の字
     鍵: 3,
     有料: 1,
     有料の模型: ['gemini-4-helium', 'gemini-helium'],
-    同時: 本番の設定.CHAT_DOUJI.split(','),
-    チャットの有料: 本番の設定.CHAT_PAID_MODEL,
+    同時: { チャット: 本番の設定.CHAT_DOUJI.split(','), 写真: [] },
+    最後の有料: { チャット: 本番の設定.CHAT_PAID_MODEL, 写真: '' },
     有料の上限: 30,
   });
-  const 同時に聞く = 既定の値({ ...env, CHAT_DOUJI: 'a, b', CHAT_PAID_MODEL: ' c ', CHAT_PAID_DAILY: '7' });
-  assert.deepEqual([同時に聞く.同時, 同時に聞く.チャットの有料, 同時に聞く.有料の上限], [['a', 'b'], 'c', 7]);
+  const 同時に聞く = 既定の値({
+    ...env,
+    CHAT_DOUJI: 'a, b',
+    CHAT_PAID_MODEL: ' c ',
+    CHAT_PAID_DAILY: '7',
+    SHASHIN_DOUJI: 'd,e',
+    SHASHIN_PAID_MODEL: 'f',
+  });
+  assert.deepEqual(
+    [同時に聞く.同時, 同時に聞く.最後の有料, 同時に聞く.有料の上限],
+    [{ チャット: ['a', 'b'], 写真: ['d', 'e'] }, { チャット: 'c', 写真: 'f' }, 7]
+  );
   // 配り替えの間は、前の版の実体も自分の値を書く。すぐには書き直さない（書き合いにしない）
   KAIZEN_DB.生.exec("UPDATE unei_settei SET value = '{}' WHERE key = '既定'");
   await 設定を読む(env, { 今: 今 + 4 * 分 });
