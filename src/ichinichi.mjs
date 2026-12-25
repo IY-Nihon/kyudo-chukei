@@ -35,7 +35,8 @@ async function 印にする(字) {
   return [...new Uint8Array(値)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function 上限を読む(値, 既定) {
+/** 設定の字を数に。空なら既定、おかしな字も既定 */
+export function 上限を読む(値, 既定) {
   if (値 === undefined || 値 === null || 値 === '') return 既定;
   const 数 = Number(値);
   return Number.isFinite(数) && 数 >= 0 ? Math.floor(数) : 既定;
