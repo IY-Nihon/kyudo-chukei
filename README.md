@@ -71,6 +71,8 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "DELETE FROM unei_settei
 
 - `POST /kaisu`（src/kaisu.mjs）：アプリが裏に回るときに、開いた画面の回数を送る。`gamen_kaisu` に残すのは **日・画面・団体・回数だけ**で、
   だれが開いたかは残さない。31 日で消す。1 日 5,000 回まで・通信元ごとに 1 分 30 回（`RATE_KAISU`）
+- 同じ口で、お問い合わせ・不具合の報告・団体の登録・団体の削除が **あった回数** も受ける（2026-12-25）。団体も中身も付かない。
+  運営者が、Firestore を何度も読まずに早く気づくため。だれでも呼べる口なので、数は手がかりにするだけで、中身は Firestore で確かめる
 - `chukei_calls` の `kagi`（答えた鍵の番号。有料は `有1`）と `kotowari`（断られた鍵。`3:gemini-3.6-flash:403 有1:gemini-4-helium:支払い`）：
   使えなくなった鍵を見つけるため。ふつうの上限（429）は残さない。番号は `GEMINI_API_KEY`（あれば）が 1、続けて `GEMINI_API_KEYS` の順
 - 無料の鍵が断られた訳の文は `kagi_kotowari`（番号ごとに最後の 1 つ）。2 つ同時に聞く形・順に聞く形・写真・見回りのどれでも残す
