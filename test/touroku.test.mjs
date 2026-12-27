@@ -342,6 +342,10 @@ test('Apps Script：残りが少ない・作れない・送れないことは、
   assert.deepEqual(役割なし.呼ぶ(渡す), { 結果: 'だめ', 訳: 'リンクを作れない 403 PERMISSION_DENIED PERMISSION_DENIED' });
   assert.equal(役割なし.便.length, 1);
 
+  const 変なアドレス = 動かす({ 状態: 400, 返り: { error: { status: 'INVALID_ARGUMENT', message: 'INVALID_EMAIL' } } });
+  assert.equal(変なアドレス.呼ぶ(渡す).結果, 'だめ');
+  assert.equal(変なアドレス.便.length, 0, '入れた人の側の誤りを、故障として知らせた');
+
   const 断られた = 動かす({ 送れない: true });
   const 返り = 断られた.呼ぶ(渡す);
   assert.deepEqual(返り, { 結果: 'だめ', 訳: '送れない' });
