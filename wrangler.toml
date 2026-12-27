@@ -67,6 +67,9 @@ CHAT_PAID_DAILY = "30"
 # （2026-12-24 本人。有料の回数の上限は 12/20 から無し）。無ければ MODEL_CHAIN_FIRST → MODEL_CHAIN を順に
 SHASHIN_DOUJI = "gemini-4-helium,gemini-3.6-flash"
 SHASHIN_PAID_MODEL = "gemini-4-helium"
+# 団体の登録のメール（src/touroku.mjs）を 1 日に送る数。窓口の Gmail は 1 日 100 通までで、検証用の中継（10 通）と分け合う。
+# 送る先（秘密の TOUROKU_URL・TOUROKU_AIKOTOBA。apps-script/README.md）を置くまでは、この道は 404（アプリは Firebase の道で送る）
+TOUROKU_DAILY = "80"
 
 # 人ごとの回数の上限（1分あたり）。鍵を抜かれなくても、1人が回し続けるのを止める
 [[ratelimits]]
@@ -113,6 +116,12 @@ simple = { limit = 120, period = 60 }
 name = "RATE_KAISU"
 namespace_id = "1007"
 simple = { limit = 30, period = 60 }
+
+# 団体の登録のメール（POST /touroku）の回数の上限（通信元ごと・1 分）。1 日の数は D1 で数える（1007 は別の枝で使っている）
+[[ratelimits]]
+name = "RATE_TOUROKU"
+namespace_id = "1008"
+simple = { limit = 3, period = 60 }
 
 # アプリの改善のための保存（src/hozon.mjs）。文字は D1、写真・PDF は KV。2026-09-26 に作った
 # 判定（Gemini Decision）の順番待ち（src/junban.mjs。2026-12-19 本人「順番待ちでルーティング」）。鍵ごとに直近 1 分の量を数える。
@@ -194,6 +203,8 @@ DAILY_PERSON = "300"
 DAILY_GROUP = "1000"
 # 検証用の中継を呼ぶ全員の 1 日の合計（11/25 本人「例 300 回」）
 DAILY_TOTAL = "300"
+# 団体の登録のメールを 1 日に送る数（窓口の Gmail の 1 日 100 通を本番と分け合う）
+TOUROKU_DAILY = "10"
 
 # 回数の上限は本番と同じ数。数える箱（namespace_id）は本番と分ける
 [[env.stg.ratelimits]]
@@ -230,6 +241,11 @@ simple = { limit = 120, period = 60 }
 name = "RATE_KAISU"
 namespace_id = "2007"
 simple = { limit = 30, period = 60 }
+
+[[env.stg.ratelimits]]
+name = "RATE_TOUROKU"
+namespace_id = "2008"
+simple = { limit = 3, period = 60 }
 
 [[env.stg.d1_databases]]
 binding = "KAIZEN_DB"
