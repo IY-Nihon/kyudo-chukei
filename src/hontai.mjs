@@ -17,6 +17,7 @@
  *   ほかの道：
  *     GET  / ・/health … 生きているか（鍵の数は出さない）
  *     POST /hozon・PUT /hozon/photo/{id}/{番} … アプリの改善のための保存（src/hozon.mjs）
+ *     POST /touroku … 団体の登録のメール（src/touroku.mjs）
  *     POST /kojin … 部員のログイン（src/kojin.mjs）    POST /kanri … 管理者の合言葉（src/kanri.mjs）
  *     POST /jibun … 部員（自分）の記録（src/jibun.mjs） POST /enchou … ライブのリンクの期限（src/enchou.mjs）
  *     POST /akashi … 前の個人ID の所属の証を消す（src/akashi.mjs）
@@ -51,6 +52,7 @@ import { 管理者を確かめる } from './kanri.mjs';
 import { 自分の記録を返す } from './jibun.mjs';
 import { 一日の枠に収まるか, 有料で送ってよいか, 古い一日の数を消す } from './ichinichi.mjs';
 import { 期限を延ばす } from './enchou.mjs';
+import { 登録のメールを受ける } from './touroku.mjs';
 import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
@@ -192,6 +194,20 @@ export default {
     // 改善のための保存は、大きすぎる体を読む前に断る（Content-Length で先に。文字の上限 256KB）
     if (url.pathname === '/hozon' && Number(request.headers.get('Content-Length') || 0) > 文の上限)
       return 答える({ error: '大きすぎます' }, 413, 許す出どころ);
+
+    // 団体の登録のメール（src/touroku.mjs）。ログインの前なので証は無い。App Check の印と出どころ・回数で守る
+    if (url.pathname === '/touroku') {
+      const 企画 = env.FIREBASE_PROJECT_IDS.split(',')[0].trim();
+      const 結果 = await 登録のメールを受ける(request, env, {
+        元: 許す出どころ,
+        企画,
+        回数に収まるか,
+        印で止めるか: async () =>
+          印を強いるか(env, 企画) &&
+          (await 印を確かめる(request.headers.get('X-Firebase-AppCheck'), 企画).catch(() => 'bad')) !== 'ok',
+      });
+      return 答える(結果.中身, 結果.状態, 許す出どころ);
+    }
 
     // 2. 証
     const 証 = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();

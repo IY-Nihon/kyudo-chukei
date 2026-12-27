@@ -86,6 +86,12 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
 npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT result, count(*) FROM kojin_tries WHERE project NOT LIKE '%-stg' GROUP BY result"
 ```
 
+## 団体の登録のメール（POST /touroku、2026-12-28）
+
+登録のメールを、Firebase（1 日 5 通まで）の代わりに窓口の Gmail から送ります。リンクを作るのも送るのも Google Apps Script（`apps-script/`）で、
+中継は送ってよい頼みかを確かめて渡すだけです（リンクは中継を通りません）。送れないときは `{"結果": "送れない"}` を返し、アプリが Firebase の道で送ります。
+置き方・止め方・今日の数の見方は `apps-script/README.md`。置くまでは 404 です。
+
 ## App Check（2026-11-13 から本番で強制）
 
 `wrangler.toml` の `APPCHECK_MODE = "enforce"`（本番・検証とも。検証は `APPCHECK_SKIP_PROJECTS` で検証環境の企画を外している）。
