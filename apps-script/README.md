@@ -45,3 +45,4 @@ npx wrangler secret put TOUROKU_AIKOTOBA --env stg
 ## 様子を見る
 - 今日の数：`npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT key, n FROM ichinichi WHERE key LIKE 'touroku|%'"`
 - 残りが 20 通を切った・リンクを作れない・送れないときは、窓口の Gmail に 1 日 1 通ずつ知らせが届きます
+- 送ったメールは窓口の Gmail の「送信済み」にリンクごと残ります。リンクは使われる・送り直される・期限が切れるまで生きているので、窓口の Gmail は 2 段階認証で守ってください
