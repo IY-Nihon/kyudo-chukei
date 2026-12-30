@@ -260,15 +260,16 @@ export default {
     //（呼んだ記録の appcheck）。ほかの前ぶれと同時に確かめる
     const 印の約束 = 印を確かめる(request.headers.get('X-Firebase-AppCheck'), 本人.aud).catch(() => 'bad');
     const 印で止めるか = async () => 印を強いるか(env, 本人.aud) && (await 印の約束) !== 'ok';
-    const 印で断る = () =>
-      答える(
-        {
-          error: 'この端末の確かめに失敗しました。ブラウザを新しくして読み込み直してください',
-          印: 'appcheck',
-        },
+    // AI の道では Gemini の誤りの形（error.message）で返す。アプリの部品（SDK）は、字だけの error を読めず文が落ちるので、
+    // ログインし直しても直らないのに「ログインし直して」と案内していた（12/31）
+    const 印で断る = (AIの道 = false) => {
+      const 文 = 'この端末の確かめに失敗しました。ブラウザを新しくして読み込み直してください';
+      return 答える(
+        { error: AIの道 ? { code: 401, status: 'UNAUTHENTICATED', message: 文 } : 文, 印: 'appcheck' },
         401,
         許す出どころ
       );
+    };
 
     // 部員のログインの確かめ（src/kojin.mjs）。所属の証を書く前なので、通してよい人かは見ない
     if (url.pathname === '/kojin') {
@@ -358,7 +359,7 @@ export default {
         429,
         許す出どころ
       );
-    if (await 印で止めるか()) return 印で断る();
+    if (await 印で止めるか()) return 印で断る(true);
     // 1 日の回数の上限（src/ichinichi.mjs）。返事は Gemini の 1 日の枠切れと同じ形にする。アプリは
     // 「PerDayPerProject」で 1 日の上限と見分け、送り直さずに「夕方に戻ります」と知らせる
     // 数えるのは、通した団体（見出しの団体か、見出しが無い・形が違うときは名簿から見つけた団体）。見出しの字のまま数えると、
@@ -457,13 +458,12 @@ export default {
     // 直近に答えた模型から試し、遅いを覚える長さ（6 時間）の間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
     if (候補.length > 1 && !判定か) {
       const [答え, 遅い表] = await 模型の約束;
-      候補 = 決めた
-        ? 決めた順に並べる(決めた, 順, 答え, 遅い表, !チャットか)
-        : 並べる(候補, 答え, 遅い表);
+      候補 = 決めた ? 決めた順に並べる(決めた, 順, 答え, 遅い表, !チャットか) : 並べる(候補, 答え, 遅い表);
     } else 模型の約束.catch(() => {});
     // 写真の読み取り（チャット・判定でなく、模型を固定しない頼み）は、MODEL_CHAIN_FIRST の模型を頼まれた模型より前に置く。
     // 直近に答えた模型を先に回す（並べる）より前（12/20 本人「helium を先にする順にして」）
-    if (!判定か && !チャットか && !切り替えない && !決めた && 候補.length > 1) 候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
+    if (!判定か && !チャットか && !切り替えない && !決めた && 候補.length > 1)
+      候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
     // 判定は順番待ち（src/junban.mjs。12/19 本人）。鍵ごとの直近 1 分の量を数え、空きのある鍵を押さえて送る。
     // どの鍵も埋まっていれば、待つ長さ（ミリ秒）を付けて 429 を返す（アプリが待って送り直すか、今の読み方へ替える）
     const 順番 = 判定か ? 順番の口(env) : null;
@@ -479,7 +479,11 @@ export default {
       });
       if (押さえ && 押さえ.待ち > 0) {
         console.log(`判定の順番待ち ${押さえ.待ち}ms`);
-        return 答える({ error: 'AI が混み合っています。順番を待ってください', 待ち: 押さえ.待ち }, 429, 許す出どころ);
+        return 答える(
+          { error: 'AI が混み合っています。順番を待ってください', 待ち: 押さえ.待ち },
+          429,
+          許す出どころ
+        );
       }
     }
     const 前ぶれ = 送り始め - 受けた時刻;
@@ -537,7 +541,10 @@ export default {
           有料: 最後の有料
             ? {
                 候補: 決めた模型たち(道, 最後の有料)[0],
-                鍵たち: String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+                鍵たち: String(効くenv.GEMINI_PAID_KEYS || '')
+                  .split(',')
+                  .map((x) => x.trim())
+                  .filter(Boolean),
                 // 1 日の回数の上限は AI チャットだけ（写真は 12/20 から上限なしで有料の鍵を使っている）
                 ...(チャットか ? { 送ってよいか: () => 有料で送ってよいか(効くenv) } : {}),
               }
@@ -560,27 +567,34 @@ export default {
           },
         })
       : await 上流へ送る({
-      候補,
-      ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
-      頼んだ模型: 道の模型(道) || undefined,
-      鍵たち,
-      // チャットは、この道では有料の鍵を使わない（この道は、有料の 1 日の回数を数えない。運営者が順に PAID_MODELS の模型を
-      // 足したときも、X-Kyudo-No-Chain で模型を名指ししたときも。12/31）
-      有料の鍵たち:
-        チャットか ? [] : String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
-      有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
-      始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
-      search: url.search || '',
-      method: request.method,
-      体,
-      // 写真の base64 を抜いた字（考えない体で、もう一度字にしない）
-      骨の字: 体の字,
-      種,
-      依頼者,
-      断られた鍵,
-      // 打ち切った模型を D1 に書く（6 時間後ろへ回す。どの実体からも読む）。待たない
-      打ち切りを書く: (模型) => 待たずに(打ち切った模型を書く(env, 模型の種, 模型).catch(() => {})),
-    });
+          候補,
+          ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
+          頼んだ模型: 道の模型(道) || undefined,
+          鍵たち,
+          // チャットは、この道では有料の鍵を使わない（この道は、有料の 1 日の回数を数えない。運営者が順に PAID_MODELS の模型を
+          // 足したときも、X-Kyudo-No-Chain で模型を名指ししたときも。12/31）
+          有料の鍵たち: チャットか
+            ? []
+            : String(効くenv.GEMINI_PAID_KEYS || '')
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean),
+          有料の模型: String(env.PAID_MODELS || '')
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean),
+          始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
+          search: url.search || '',
+          method: request.method,
+          体,
+          // 写真の base64 を抜いた字（考えない体で、もう一度字にしない）
+          骨の字: 体の字,
+          種,
+          依頼者,
+          断られた鍵,
+          // 打ち切った模型を D1 に書く（6 時間後ろへ回す。どの実体からも読む）。待たない
+          打ち切りを書く: (模型) => 待たずに(打ち切った模型を書く(env, 模型の種, 模型).catch(() => {})),
+        });
     if (送り.つながらない) {
       // つながらなかった呼び出しも記録に残す（前は「受けた」行が状態 0 のまま残り、途中で閉じた呼び出しと
       // 見分けられなかった。12/3 の点検）。返す状態と同じ 502 で書く
@@ -613,7 +627,8 @@ export default {
             })
             .catch(() => {})
         );
-      if (返事 && 返事.ok && 使った !== 押さえ.鍵) 待たずに(順番.埋まった({ 鍵: 押さえ.鍵, 上限: 判定の上限 }));
+      if (返事 && 返事.ok && 使った !== 押さえ.鍵)
+        待たずに(順番.埋まった({ 鍵: 押さえ.鍵, 上限: 判定の上限 }));
     }
     // そのまま返す（流し読み（SSE）もこのままで通る）
     const 出す頭 = new Headers(返事.headers);
@@ -772,7 +787,13 @@ export async function 送り直す訳(返事) {
 
 /** 断りの返事の写し。読まないままの写しを残すと、元の体を捨てる（cancel）のがいつまでも終わらない */
 const 読み終えた写し = async (返事) =>
-  new Response(await 返事.clone().text().catch(() => ''), { status: 返事.status });
+  new Response(
+    await 返事
+      .clone()
+      .text()
+      .catch(() => ''),
+    { status: 返事.status }
+  );
 
 /** 前払いの残高が尽きた・月に使ってよい額に届いた、の 429 の文。「billing」はふつうの上限の文にも入っているので見ない */
 const 支払いの文 = /spend(?:ing)?\s*cap|prepay|credits? (?:is|are|have been)?\s*depleted/i;
@@ -914,7 +935,9 @@ export function 判定の候補(体) {
   if (!体) return [既定];
   const 体を作る = () =>
     new TextEncoder().encode(
-      new TextDecoder().decode(体).replace(/("model"\s*:\s*")(?:models\/)?gemini-decision-2"/, `$1${判定の予備}"`)
+      new TextDecoder()
+        .decode(体)
+        .replace(/("model"\s*:\s*")(?:models\/)?gemini-decision-2"/, `$1${判定の予備}"`)
     );
   return [既定, { 模型: 判定の予備, 道: 判定の道, 体を作る }];
 }
@@ -935,8 +958,10 @@ export function 判定の体を確かめる(文) {
   }
   if (!体 || typeof 体 !== 'object' || Array.isArray(体)) return '中身の形が違います';
   if (体.model !== 判定の模型 && 体.model !== 'models/' + 判定の模型) return 'この模型は中継しません';
-  if (!Array.isArray(体.input) || !体.input.length || 体.input.length > 判定の上限.入力) return '入力の数が違います';
-  if (!体.questions || typeof 体.questions !== 'object' || Array.isArray(体.questions)) return '問いの形が違います';
+  if (!Array.isArray(体.input) || !体.input.length || 体.input.length > 判定の上限.入力)
+    return '入力の数が違います';
+  if (!体.questions || typeof 体.questions !== 'object' || Array.isArray(体.questions))
+    return '問いの形が違います';
   const 問いの数 = Object.keys(体.questions).length;
   if (!問いの数 || 問いの数 > 判定の上限.問い) return '問いの数が違います';
   return null;
@@ -1038,14 +1063,13 @@ export async function 上流へ送る(注文) {
           method,
           ...(止め ? { signal: 止め.signal } : {}),
           headers: 頭,
-          body: (切り替えの体[順] ??=
-            候補[順].体を作る
-              ? 候補[順].体を作る()
-              : 段で考える模型[候補[順].模型]
+          body: (切り替えの体[順] ??= 候補[順].体を作る
+            ? 候補[順].体を作る()
+            : 段で考える模型[候補[順].模型]
               ? 段で考える体(体, 段で考える模型[候補[順].模型], 骨の字)
               : 候補[順].模型 !== 頼んだ模型
-              ? チャットの考えを絞る(考えない体(体, 候補[順].道, 骨の字), 候補[順].模型, 候補[順].道)
-              : チャットの考えを絞る(体, 候補[順].模型, 候補[順].道)),
+                ? チャットの考えを絞る(考えない体(体, 候補[順].道, 骨の字), 候補[順].模型, 候補[順].道)
+                : チャットの考えを絞る(体, 候補[順].模型, 候補[順].道)),
         });
       } catch (e) {
         if (時計) clearTimeout(時計);
@@ -1102,10 +1126,16 @@ export async function 上流へ送る(注文) {
       if (返事 && 返事.status === 429 && !枠切れは分) {
         const 分 = await 分の上限か(返事);
         if (!枠切れの返事 || 分)
-          枠切れの返事 = new Response(await 返事.clone().text().catch(() => ''), {
-            status: 429,
-            headers: { 'Content-Type': 'application/json' },
-          });
+          枠切れの返事 = new Response(
+            await 返事
+              .clone()
+              .text()
+              .catch(() => ''),
+            {
+              status: 429,
+              headers: { 'Content-Type': 'application/json' },
+            }
+          );
         枠切れは分 = 分;
       }
       if (訳 === '鍵' && 鍵を替えた < (並び || 鍵たち).length - 1) 鍵を替えた++;
@@ -1127,7 +1157,11 @@ export async function 上流へ送る(注文) {
   }
   // 一回の上限で打ち切った返事は体を捨てている（または返事が無い）ので、混雑と同じ形の 503 を作って返す
   if (締め切りを過ぎた) 返事 = 締め切りの返事();
-  else if (枠切れの返事 && 返事 && (返事.status === 403 || 返事.status === 401 || (枠切れは分 && 返事.status === 429)))
+  else if (
+    枠切れの返事 &&
+    返事 &&
+    (返事.status === 403 || 返事.status === 401 || (枠切れは分 && 返事.status === 429))
+  )
     返事 = 枠切れの返事;
   const 答えた鍵 = 返事 && 返事.status === 200 && !返事.空の流れ ? 今の鍵 : '';
   return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた, 答えた鍵, 断られた };
@@ -1329,7 +1363,9 @@ export function 段で考える体(体, 段, 骨の字) {
 
 /** 決めた模型（CHAT_DOUJI・CHAT_PAID_MODEL。, 区切り）へ送る候補。アプリが頼んだ模型に関わらず、その模型の道にする */
 export function 決めた模型たち(道, 名たち) {
-  const m = String(道).match(/^(\/(?:v1beta|v1)\/models\/)[^/:]+(:(?:generateContent|streamGenerateContent))$/);
+  const m = String(道).match(
+    /^(\/(?:v1beta|v1)\/models\/)[^/:]+(:(?:generateContent|streamGenerateContent))$/
+  );
   if (!m) return [];
   return String(名たち || '')
     .split(',')
@@ -1579,7 +1615,9 @@ const 模型の道 = /^(\/(?:v1beta|v1)\/models\/)([^/:]+)(:(?:generateContent|s
  */
 export function 決めた候補(道, 順, 連鎖) {
   const m = 順 && String(道).match(模型の道);
-  const いつも = String(連鎖 || '').split(',').map((x) => x.trim());
+  const いつも = String(連鎖 || '')
+    .split(',')
+    .map((x) => x.trim());
   if (!m || !いつも.includes(m[2])) return null;
   return 順.模型.map((模型) => ({ 模型, 道: m[1] + 模型 + m[3] }));
 }
@@ -1951,7 +1989,8 @@ async function 証を確かめる(証, 企画たち) {
 // Gemini Decision は「判定」。写真の読み取り（生成）の「直近に答えた模型」に混ぜない
 const 道の種 = (道) => (/:streamGenerateContent$/.test(道) ? '流し読み' : 道 === 判定の道 ? '判定' : '生成');
 /** 上流の道の模型の名（一覧の道などで無ければ空） */
-const 道の模型 = (道) => (道 === 判定の道 ? 判定の模型 : (String(道).match(/models\/([^/:]+):/) || [])[1] || '');
+const 道の模型 = (道) =>
+  道 === 判定の道 ? 判定の模型 : (String(道).match(/models\/([^/:]+):/) || [])[1] || '';
 
 /** 呼んだ記録（chukei_calls）を残す日数。遅さを調べるためだけなので短く */
 export const 呼んだ記録の日数 = 90;
@@ -2051,20 +2090,22 @@ export async function 古い控えを消す(env, 今 = Date.now()) {
   return ((甲 && 甲.meta && 甲.meta.changes) || 0) + ((乙 && 乙.meta && 乙.meta.changes) || 0);
 }
 
-
 /**
  * 判定の写真を、同じ人の次の頼みのために 2 分だけ預かる（12/18 本人「うん」。立ち順の読み取りは 1 枚の写真に 2 回問う）。
  * 置き場はこの場所の Cache（実体をまたいで残る。別の場所に届いた頼みは見つからず 409 になり、アプリが写真を付けて送り直す）。
  * 鍵は人（ログインの sub）とくじの id。ほかの人は取り出せない。写真のほかは置かない
  */
 export const 預かりの秒 = 120;
-const 預かりの道 = (人, id) => new Request(`https://azuke.kyudo.invalid/${encodeURIComponent(人 || '-')}/${id}`);
+const 預かりの道 = (人, id) =>
+  new Request(`https://azuke.kyudo.invalid/${encodeURIComponent(人 || '-')}/${id}`);
 export async function 預かる(人, 写真, 置き場 = globalThis.caches && caches.default) {
   if (!置き場 || !写真 || !写真.length) return '';
   const id = crypto.randomUUID();
   await 置き場.put(
     預かりの道(人, id),
-    new Response(写真, { headers: { 'Cache-Control': `max-age=${預かりの秒}`, 'Content-Type': 'text/plain' } })
+    new Response(写真, {
+      headers: { 'Cache-Control': `max-age=${預かりの秒}`, 'Content-Type': 'text/plain' },
+    })
   );
   return id;
 }

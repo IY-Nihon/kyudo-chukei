@@ -290,3 +290,13 @@ test('ログインは設定の控えを使わない（止めた直後の入り�
   const r = await 入ってみる({ 相手: { 人: { 100001: { m1: { ログイン: 時 } } } }, 先に読む: true });
   assert.equal(r.結果, '止めている');
 });
+
+test('端末の確かめ（App Check）で断るとき、AI の道は Gemini の誤りの形で返す。アプリの部品が文を読める（12/31）', async () => {
+  const 場 = await 中継を立てる({ vars: { APPCHECK_MODE: 'enforce', APPCHECK_SKIP_PROJECTS: '' } });
+  const r = await 場.チャット();
+  assert.equal(r.status, 401);
+  const 中身 = await r.json();
+  assert.equal(中身.印, 'appcheck');
+  assert.match(中身.error.message, /この端末の確かめ/);
+  assert.equal(場.送った.length, 0);
+});
