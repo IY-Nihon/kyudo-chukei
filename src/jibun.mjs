@@ -22,7 +22,9 @@
  *     外す … 読んだが、その人の写っていない（写らなくなった）記録・無かった記録の id（端末から外す）
  *     消えた … ゴミ箱へ移った記録の id とその時刻（差分の最初のページだけ。端末は、それより後に直した手元の記録は残す）
  *     続き … まだ続きがあれば、次に体へそのまま入れる。無ければ null
- *     境目 … このページで読んだ文書の lastModified（日時型）のいちばん新しいもの。端末はページをまたいで大きい方を取る
+ *     境目 … このページで読んだ文書の lastModified（日時型）のいちばん新しいもの。端末はページをまたいで大きい方を取る。
+ *       全部のときは、1 ページ目を読んだ時刻より後にしない（続きの 始 で次のページへ渡す）。読み終えたページの記録が途中で
+ *       直され、まだのページの記録がそのあと直されると、前の直しが次の差分から漏れた（2026-12-30）
  *     次の件 … 次のページで頼むとよい数。このページの答えの大きさから決める（大きい記録なら少なく。下の「無料枠」）
  *   ほかの状態: 400 形が違う・403 匿名でない／所属の証が無い・429 呼びすぎ（hontai.mjs）・503 Firestore に届かない
  *   鍵（FIREBASE_SA_KEYS）が置かれていなければ 404（古い中継と同じ。アプリは前の道で記録を直接読む）
@@ -260,7 +262,9 @@ function 続きを読む(続き, 記録の根, 形) {
     if (!/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(時)) return null;
     return { 名, 時 };
   }
-  return { 名 };
+  // 始 … 1 ページ目を読んだ時刻（ミリ秒）。無ければ（前の中継の続き）0
+  const 始 = Number(続き.始);
+  return { 名, 始: Number.isFinite(始) && 始 > 0 ? 始 : 0 };
 }
 
 /**
@@ -315,6 +319,7 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
   };
   /** 記録の答えの大きさ（字の数。次の件を決める） */
   let 答えの大きさ = 0;
+  let 読んだ時刻 = 0; // 直前の問い合わせを、雲がどの時点で読んだか（readTime。ミリ秒に切り捨て）
   const 問う = async (問い, 大きさを数える = false) => {
     const r = await 送る(`${根}/groups/${団体}:runQuery`, {
       method: 'POST',
@@ -325,6 +330,7 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
     const 字の答え = await r.text();
     if (大きさを数える) 答えの大きさ = 字の答え.length;
     const 行たち = JSON.parse(字の答え);
+    読んだ時刻 = Date.parse((Array.isArray(行たち) && 行たち[0] && 行たち[0].readTime) || '') || 0;
     return (Array.isArray(行たち) ? 行たち : []).map((行) => 行 && 行.document).filter(Boolean);
   };
 
@@ -365,6 +371,7 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
     let 次 = null;
     const 消えた = [];
     let ごみ箱の最新 = 0;
+    let 始 = 0; // 全部のとき、1 ページ目を読んだ時刻
     if (形 === 'id') {
       const r = await 送る(`${根}:batchGet`, {
         method: 'POST',
@@ -439,7 +446,8 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
         },
         true
       );
-      if (文書たち.length === 件) 次 = { 名: 文書たち[文書たち.length - 1].name };
+      始 = 続き ? 続き.始 : 読んだ時刻 || 今;
+      if (文書たち.length === 件) 次 = { 名: 文書たち[文書たち.length - 1].name, 始 };
       // 全部のときは、ゴミ箱の境目もここで決める（いちばん新しい 1 件の時刻だけ読む）
       if (!続き) {
         const 最新 = await 問う({
@@ -469,6 +477,7 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
       if (絞った) 記録.push(絞った);
       else 外す.push(id);
     }
+    if (始 && 記録の最新 > 始) 記録の最新 = 始;
     return {
       状態: 200,
       中身: {

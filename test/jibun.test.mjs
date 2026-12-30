@@ -54,6 +54,8 @@ const 値 = (v) => {
 const 欄に = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, 値(v)]));
 
 /** 偽の雲。文書 は 道（/groups/…）→ ふつうの値の表 */
+/** 偽の雲が問い合わせに答える時刻（readTime） */
+const 雲の時 = { 今: '2026-11-20T00:00:00Z' };
 function 偽の雲(文書) {
   const 問い合わせ = [];
   const 読んだ道 = [];
@@ -120,10 +122,9 @@ function 偽の雲(文書) {
           fields: Object.fromEntries(Object.entries(d.fields).filter(([k]) => 残す.includes(k))),
         }));
       }
-      return new Response(
-        JSON.stringify(行.map((d) => ({ document: d, readTime: '2026-11-19T00:00:00Z' }))),
-        { status: 200 }
-      );
+      return new Response(JSON.stringify(行.map((d) => ({ document: d, readTime: 雲の時.今 }))), {
+        status: 200,
+      });
     }
     読んだ道.push(道);
     const 中 = 文書[道];
@@ -359,7 +360,11 @@ test('断る：鍵が無い（404）・匿名でない・所属の証が無い�
   const 四桁 = 団体の文書({
     [`/member_claims/${本人.sub}`]: { groupId: 団体, memberId: 'm1', personalId: '1234' },
   });
-  assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 四桁)).状態, 403, '4 桁の証に記録を渡した（12/4 に期限の日付を外した）');
+  assert.strictEqual(
+    (await 呼ぶ({ 団体, 形: '差分' }, 四桁)).状態,
+    403,
+    '4 桁の証に記録を渡した（12/4 に期限の日付を外した）'
+  );
   assert.strictEqual((await 呼ぶ({ 団体, 形: 'ぜんぶ' })).状態, 400);
   assert.strictEqual((await 呼ぶ({ 団体, 形: 'id', ids: [] })).状態, 400);
   assert.strictEqual(
@@ -496,4 +501,42 @@ test('前の版の矢所（0・1・2…を鍵にした表）も、自分の射�
     { x: 0.1, y: 0.2 },
     { x: 0.3, y: 0.4 },
   ]);
+});
+
+test('全部：読み終えたページの記録が途中で直されても、次の差分で届く（境目は 1 ページ目を読んだ時刻より後にしない。12/30）', async () => {
+  const 記 = (t, title = 'x') => ({
+    title,
+    date: 時(0),
+    lastModified: 時(t),
+    archers: [{ id: 'a', name: '山田 太郎', memberId: 'm1', marks: ['○'] }],
+  });
+  const 文書 = 団体の文書();
+  for (const 道 of Object.keys(文書)) if (道.includes('/sessions/')) delete 文書[道];
+  const 道 = (id) => `/groups/${団体}/sessions/${id}`;
+  文書[道('a1')] = 記(1000);
+  文書[道('b1')] = 記(1100);
+  文書[道('c1')] = 記(1200);
+  try {
+    雲の時.今 = 時(2000).toISOString();
+    const 一 = await 呼ぶ({ 団体, 形: '全部', 件: 1 }, 文書);
+    // 1 ページ目のあと、ほかの端末が a1（読み終えた）を直し、続けて c1（まだ）も直した
+    文書[道('a1')] = 記(5000, '直した');
+    文書[道('c1')] = 記(6000);
+    雲の時.今 = 時(7000).toISOString();
+    let 境目 = 一.中身.境目.記録;
+    let 続き = 一.中身.続き;
+    while (続き) {
+      const 次 = await 呼ぶ({ 団体, 形: '全部', 件: 1, 続き }, 文書);
+      境目 = Math.max(境目, 次.中身.境目.記録);
+      続き = 次.中身.続き;
+    }
+    const 差 = await 呼ぶ({ 団体, 形: '差分', 件: 25, 境目: { 記録: 境目, ごみ箱: 0 } }, 文書);
+    assert.deepEqual(差.中身.記録.map((記録) => 記録.id).sort(), ['a1', 'c1']);
+    // 前の中継が出した続き（始 が無い）でも読める
+    const 前の = await 呼ぶ({ 団体, 形: '全部', 件: 1, 続き: { 名: 一.中身.続き.名 } }, 文書);
+    assert.equal(前の.状態, 200);
+    assert.equal(前の.中身.記録[0].id, 'b1');
+  } finally {
+    雲の時.今 = '2026-11-20T00:00:00Z';
+  }
 });

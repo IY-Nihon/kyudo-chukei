@@ -176,12 +176,45 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
       const 写しの期限 = await RTDBを読む(`live_view/${見の枝}/${名前}/state/期限`);
       if (写しの期限 !== null) 書くもの[`live_view/${見の枝}/${名前}/state/期限`] = 新しい期限;
     }
-    const r = await 送る(`${RTDBの根}/.json`, {
-      method: 'PATCH',
-      headers: { Authorization: 'Bearer ' + RTDBの証, 'Content-Type': 'application/json' },
-      body: JSON.stringify(書くもの),
-    });
+    const まとめて書く = (中身) =>
+      送る(`${RTDBの根}/.json`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + RTDBの証, 'Content-Type': 'application/json' },
+        body: JSON.stringify(中身),
+      });
+    // 上の確かめから書くまでの一瞬に、保存して片付けられていることがある。書いたあとに見直し、期限 だけになった盤面は
+    // 期限 を消す（空の盤面は残らない）。共有の盤面が無ければ、枝の期限も消して「配られていない」と返す（2026-12-30）。
+    // 見直せなくても、延ばすのは済んでいるので延ばしたと返す
+    const 終わっていたら戻す = async () => {
+      try {
+        const 共の盤面 = `live_sessions/${共の枝}/${名前}/state`;
+        const 団の盤面 = `live_sessions/${団の枝}/${名前}/state`;
+        const 写し = 見の枝 ? `live_view/${見の枝}/${名前}/state` : '';
+        const [共の, 団の, 写しの] = await Promise.all(
+          [共の盤面, 団の盤面, 写し].map((道) => (道 ? RTDBを読む(道, true) : null))
+        );
+        const 期限だけか = (項目) => !!項目 && Object.keys(項目).join() === '期限';
+        const 共が無い = !共の || 期限だけか(共の);
+        const 団が無い = !団の || 期限だけか(団の);
+        const 終わった = 共が無い || 団が無い;
+        const 消す = {};
+        if (期限だけか(共の)) 消す[`${共の盤面}/期限`] = null;
+        if (期限だけか(団の)) 消す[`${団の盤面}/期限`] = null;
+        if (終わった && 期限だけか(写しの)) 消す[`${写し}/期限`] = null;
+        // 枝の期限は、共有の盤面がもう無いときだけ消す（在るうちに消すと、期限の無いリンクになる）
+        if (共が無い) {
+          消す[`live_limits/${共の枝}`] = null;
+          if (見の枝) 消す[`live_limits/${見の枝}`] = null;
+        }
+        if (Object.keys(消す).length) await まとめて書く(消す);
+        return 終わった;
+      } catch {
+        return false;
+      }
+    };
+    const r = await まとめて書く(書くもの);
     if (!r.ok) throw new Error('書けない ' + r.status);
+    if (await 終わっていたら戻す()) return { 状態: 404, 中身: { error: 'このライブは配られていません' } };
     return { 状態: 200, 中身: { 結果: '延ばした', 期限: 新しい期限 } };
   } catch {
     return 届かない;

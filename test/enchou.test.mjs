@@ -252,9 +252,72 @@ test('部員は、4 桁の個人ID の証・団体のメールが確認前なら
     return 期限を延ばす(頼む(体), env, 部員, { 送る: 偽の雲(雲).送る, 今: 時 });
   };
   assert.equal((await 延ばす(四桁, 今)).状態, 403, '4 桁の証で延ばせた');
-  assert.equal((await 延ばす(四桁, Date.UTC(2026, 11, 2, 12, 0, 0))).状態, 403, '前の 12/2 の日付でも 4 桁の証は断る');
+  assert.equal(
+    (await 延ばす(四桁, Date.UTC(2026, 11, 2, 12, 0, 0))).状態,
+    403,
+    '前の 12/2 の日付でも 4 桁の証は断る'
+  );
   const 確認前 = { 文書: { [`group_accounts/${団体}`]: { email: 'club@example.com', id: 団体 } } };
   assert.equal((await 延ばす(確認前, 今)).状態, 403, '団体のメールが確認前なのに延ばせた');
   assert.equal((await 延ばす(確認前, Date.UTC(2026, 10, 9))).状態, 403, '前の猶予の日付でも確認前は断る');
   assert.equal((await 延ばす({}, 今)).状態, 200, '6 字の証・確認済みの団体なら延ばせる');
+});
+
+test('書く直前に片付けられていたら、期限だけの盤面と枝の期限を残さない（12/30）', async () => {
+  const 体 = { 団体, 名前: '練習', 持ち: 12 * 時間 };
+  const 元 = ふつうの雲();
+  const 雲 = 偽の雲(元);
+  const 結果 = await 期限を延ばす(頼む(体), env, 団体の人, {
+    今,
+    送る: async (宛先, 頼み = {}) => {
+      if (頼み.method === 'PATCH' && !雲.書いたもの.length) {
+        // 確かめのあと、書く前に片付けが済んだ。書いた 期限 だけの盤面ができる
+        元.ライブ.live_sessions = {
+          [団の枝]: { 練習: { state: { 期限: 1 } } },
+          [共の枝]: { 練習: { state: { 期限: 1 } } },
+        };
+        元.ライブ.live_view = { [見の枝]: { 練習: { state: { 期限: 1 } } } };
+      }
+      return 雲.送る(宛先, 頼み);
+    },
+  });
+  assert.equal(結果.状態, 404);
+  assert.deepEqual(雲.書いたもの[1], {
+    [`live_sessions/${共の枝}/練習/state/期限`]: null,
+    [`live_sessions/${団の枝}/練習/state/期限`]: null,
+    [`live_view/${見の枝}/練習/state/期限`]: null,
+    [`live_limits/${共の枝}`]: null,
+    [`live_limits/${見の枝}`]: null,
+  });
+});
+
+test('書いたあとの見直しが届かなくても、延ばしたと返す', async () => {
+  const 雲 = 偽の雲(ふつうの雲());
+  const 結果 = await 期限を延ばす(頼む({ 団体, 名前: '練習', 持ち: 12 * 時間 }), env, 団体の人, {
+    今,
+    送る: async (宛先, 頼み = {}) => {
+      if (雲.書いたもの.length) throw new Error('届かない');
+      return 雲.送る(宛先, 頼み);
+    },
+  });
+  assert.equal(結果.状態, 200);
+  assert.equal(雲.書いたもの.length, 1);
+});
+
+test('片付けの途中（道しるべだけ先に消えた）なら、共有の盤面が在るうちは枝の期限を消さない', async () => {
+  const 元 = ふつうの雲();
+  const 雲 = 偽の雲(元);
+  const 結果 = await 期限を延ばす(頼む({ 団体, 名前: '練習', 持ち: 12 * 時間 }), env, 団体の人, {
+    今,
+    送る: async (宛先, 頼み = {}) => {
+      if (頼み.method === 'PATCH' && !雲.書いたもの.length)
+        元.ライブ.live_sessions[団の枝] = { 練習: { state: { 期限: 1 } } };
+      return 雲.送る(宛先, 頼み);
+    },
+  });
+  assert.equal(結果.状態, 404);
+  assert.deepEqual(雲.書いたもの[1], {
+    [`live_sessions/${団の枝}/練習/state/期限`]: null,
+    [`live_view/${見の枝}/練習/state/期限`]: null,
+  });
 });
