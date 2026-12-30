@@ -63,6 +63,13 @@ async function 足す(env, 鍵, 日) {
   return Number(行.n);
 }
 
+/** 足した 1 つを戻す。戻せなくても、返事は変えない */
+const 戻す = (env, 鍵) =>
+  env.KAIZEN_DB.prepare('UPDATE ichinichi SET n = n - 1 WHERE key = ?1 AND n > 0 RETURNING n')
+    .bind(鍵)
+    .first()
+    .catch(() => {});
+
 /** 運営者が新しい登録を止めているか（D1 の unei_settei の行「止め」）。表が無い・読めないときは止めていない */
 async function 止めているか(env, 今) {
   try {
@@ -159,13 +166,18 @@ export async function 登録のメールを受ける(
   if (await 使い捨てか(env, 企画, メール.split('@')[1], 送る)) return 返す(403, '使い捨て');
 
   const 日 = 枠の日(今);
+  const 宛の鍵 = await 印にする(env, `${日}|宛|${メール}`);
+  // ここから送れなかった回は、このアドレスの数に入れない（1 通も届いていないのに「届いているメールのリンクを」と出るため）
+  const 送れない = async () => {
+    await 戻す(env, 宛の鍵);
+    return 返す(503, '送れない');
+  };
   try {
-    if ((await 足す(env, await 印にする(env, `${日}|宛|${メール}`), 日)) > 一日の数.アドレス)
-      return 返す(429, '今日はもう');
+    if ((await 足す(env, 宛の鍵, 日)) > 一日の数.アドレス) return 返す(429, '今日はもう');
     if ((await 足す(env, await 印にする(env, `${日}|元|${通信元}`), 日)) > 一日の数.通信元)
-      return 返す(503, '送れない');
+      return await 送れない();
     const 全体の上限 = Number(env.TOUROKU_DAILY) || 一日の数.全体;
-    if ((await 足す(env, `touroku|${日}|全体`, 日)) > 全体の上限) return 返す(503, '送れない');
+    if ((await 足す(env, `touroku|${日}|全体`, 日)) > 全体の上限) return await 送れない();
   } catch (e) {
     // 数えられないときは送らない（窓口の Gmail の 1 日の数を守る）。アプリは Firebase の道で送る
     console.warn('登録のメールの数を数えられませんでした', e && e.message);
@@ -174,5 +186,5 @@ export async function 登録のメールを受ける(
 
   if (await 送ってもらう(env, { メール, 団体名, 種類, 元 }, 送る)) return 返す(200, '送った');
   await 足す(env, `touroku|${日}|だめ`, 日).catch(() => {});
-  return 返す(503, '送れない');
+  return 送れない();
 }

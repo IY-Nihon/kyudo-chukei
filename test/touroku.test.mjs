@@ -25,7 +25,7 @@ function 偽のDB({ 止め, 壊れた } = {}) {
             if (止め === undefined) throw new Error('no such table: unei_settei');
             return 止め && { value: JSON.stringify(止め) };
           }
-          表.set(値[0], (表.get(値[0]) || 0) + 1);
+          表.set(値[0], (表.get(値[0]) || 0) + (文.startsWith('UPDATE') ? -1 : 1));
           return { n: 表.get(値[0]) };
         },
       };
@@ -154,6 +154,17 @@ test('Apps Script が転んだ・断った・数えられないときは「送�
     assert.deepEqual((await 頼む(環境(), { 返事 })).中身, { 結果: '送れない' });
   const { 状態, 送った } = await 頼む(環境({ KAIZEN_DB: 偽のDB({ 壊れた: true }) }));
   assert.deepEqual([状態, 送った.length], [503, 0]);
+});
+
+test('送れなかった回は、同じアドレスの 1 日 5 通に数えない（届いていないのに「届いているメールのリンクを」と出さない）', async () => {
+  const env = 環境();
+  for (let i = 0; i < 一日の数.アドレス + 2; i++)
+    assert.equal((await 頼む(env, { 返事: { 結果: 'だめ' }, 通信元: `4.4.4.${i}` })).中身.結果, '送れない', `${i + 1} 回目`);
+  // 全体の数を使い切った日も同じ
+  const 満杯 = 環境({ TOUROKU_DAILY: '1' });
+  await 頼む(満杯, { 体: { ...頼み, メール: 'saki@b.jp' } });
+  for (let i = 0; i < 一日の数.アドレス + 2; i++)
+    assert.equal((await 頼む(満杯, { 通信元: `5.5.5.${i}` })).中身.結果, '送れない', `${i + 1} 回目`);
 });
 
 test('見本の住所（検査で使う）には送らない', async () => {
