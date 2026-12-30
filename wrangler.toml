@@ -107,6 +107,13 @@ name = "RATE_JIBUN"
 namespace_id = "1006"
 simple = { limit = 120, period = 60 }
 
+# 画面ごとの回数（POST /kaisu。src/kaisu.mjs。2026-12-23）の回数の上限（通信元ごと・1 分）。アプリは裏に回るときに 1 回送るだけ。
+# 同じ学校の回線からまとめて届いても、ふつうは届かない数。超えたぶんは黙って捨てる
+[[ratelimits]]
+name = "RATE_KAISU"
+namespace_id = "1007"
+simple = { limit = 30, period = 60 }
+
 # アプリの改善のための保存（src/hozon.mjs）。文字は D1、写真・PDF は KV。2026-09-26 に作った
 # 判定（Gemini Decision）の順番待ち（src/junban.mjs。2026-12-19 本人「順番待ちでルーティング」）。鍵ごとに直近 1 分の量を数える。
 # 無料の契約でも使える（SQLite 型だけ。12/19 に使い捨ての Worker で確かめた）。数は手元の記憶だけで書き込みは使わない
@@ -218,6 +225,11 @@ simple = { limit = 60, period = 60 }
 name = "RATE_JIBUN"
 namespace_id = "2006"
 simple = { limit = 120, period = 60 }
+
+[[env.stg.ratelimits]]
+name = "RATE_KAISU"
+namespace_id = "2007"
+simple = { limit = 30, period = 60 }
 
 [[env.stg.d1_databases]]
 binding = "KAIZEN_DB"

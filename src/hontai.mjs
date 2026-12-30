@@ -16,6 +16,8 @@
  *   体は写真の base64 を抜いた骨（体の骨）だけ字にして見て、そのまま Gemini へ流す（写真は大きく、無料枠の CPU を食う）。
  *   ほかの道：
  *     GET  / ・/health … 生きているか（鍵の数は出さない）
+ *     GET  /shirase … 運営からの印（アプリに出す帯・止めている AI・お知らせ。src/unei.mjs）
+ *     POST /kaisu … 画面ごとの回数（だれが、は残さない。src/kaisu.mjs）
  *     POST /hozon・PUT /hozon/photo/{id}/{番} … アプリの改善のための保存（src/hozon.mjs）
  *     POST /kojin … 部員のログイン（src/kojin.mjs）    POST /kanri … 管理者の合言葉（src/kanri.mjs）
  *     POST /jibun … 部員（自分）の記録（src/jibun.mjs） POST /enchou … ライブのリンクの期限（src/enchou.mjs）
@@ -30,6 +32,7 @@
  *   5. 回数：人ごと（RATE）・全員（RATE_ALL）・1 日（src/ichinichi.mjs）
  *   6. App Check の印（APPCHECK_MODE が enforce のとき。wrangler.toml では本番・検証とも enforce）
  *   7. 体に、アプリが使わない道具や cachedContent が無い（中継しない体か）
+ *   8. 運営者が止めていない（src/unei.mjs。止めているなら 503。1 日の上限・試す順・有料の鍵も、ここで決めた値が効く）
  *
  * ■ 鍵
  *   GEMINI_API_KEY（1つ）と GEMINI_API_KEYS（, 区切りで何個でも）を合わせて使う。
@@ -54,6 +57,17 @@ import { 期限を延ばす } from './enchou.mjs';
 import { 古い証を消す } from './akashi.mjs';
 import { 順番の口, 見込みを出す, 既定の1分の上限 } from './junban-keisan.mjs';
 import { 鍵の置き場を作る, 署名を確かめる, 印を確かめる, 印を強いるか } from './kagi.mjs';
+import {
+  設定を読む,
+  印を作る,
+  止めているか,
+  止めの中身,
+  効く環境,
+  団体を止めているか,
+  部員を止めているか,
+  部員を選んでいるか,
+} from './unei.mjs';
+import { 回数を受ける, 古い回数を消す } from './kaisu.mjs';
 
 const 公開鍵の場所 =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -185,6 +199,21 @@ export default {
       // 置いた数は wrangler tail の「鍵 3/7」で確かめる
       return 答える({ ok: true, 何: 'kyudo-gemini-chukei' }, 200, 許す出どころ);
     }
+    // 運営からの印。ログインの前の画面にも帯を出すので、証は見ない（誰に見せてもよいものだけを入れる）。
+    // 読めないときは 503。アプリは前に読めた印のまま動く
+    if (url.pathname === '/shirase' && request.method === 'GET') {
+      const 設定 = await 設定を読む(env, { 待たずに });
+      return 設定.読めた
+        ? 答える(印を作る(設定), 200, 許す出どころ, { 'Cache-Control': 'max-age=60' })
+        : 答える({ error: 'いまは読めません' }, 503, 許す出どころ);
+    }
+    // 画面ごとの回数。裏に回るときに投げっぱなしで届くので、証は付かない。数えても捨てても 204
+    if (url.pathname === '/kaisu' && request.method === 'POST') {
+      const 通信元 = request.headers.get('CF-Connecting-IP') || '';
+      if (許す出どころ && (await 回数に収まるか({ sub: 通信元 }, env.RATE_KAISU)))
+        await 回数を受ける(request, env).catch((e) => console.warn('画面の回数を書けませんでした', e));
+      return new Response(null, { status: 204, headers: CORSの頭(許す出どころ) });
+    }
 
     // 1. 出どころ
     if (出どころ && !許す出どころ) return 答える({ error: '出どころが許可されていません' }, 403, null);
@@ -292,6 +321,8 @@ export default {
         : request.arrayBuffer();
     const 模型の種 = 道の種(道);
     const 模型の約束 = Promise.all([直近の答え(env, 模型の種), 最近打ち切った模型たち(env, 模型の種)]);
+    // 運営者が決めた設定（src/unei.mjs。投げない）。止める・試す順・1 日の上限・有料の鍵
+    const 設定の約束 = 設定を読む(env, { 待たずに });
     // 回数。人ごとは前ぶれと同時に数える（数えられるのはその人の枠だけ）。全員合わせての回数は、通してよい人と
     // 分かってから数える（2026-11-07 のレビュー。同時に数えると、断られる匿名の口座を作り替えて呼び続けるだけで
     // 全員の枠が埋まり、みなが「混み合っています」になった）
@@ -316,7 +347,15 @@ export default {
     // 「PerDayPerProject」で 1 日の上限と見分け、送り直さずに「夕方に戻ります」と知らせる
     // 見出しが無いときは、通すときに名簿から見つけた団体で数える（見出しを外すと団体の上限が効かなかった。S4）
     const 付いた団体 = request.headers.get('X-Kyudo-Group') || 通した団体 || '';
-    const 一日 = await 一日の枠に収まるか(env, {
+    const 設定 = await 設定の約束;
+    // 運営者が、この団体かこの人の AI を止めている（src/unei.mjs の 相手）。1 日の回数にも数えない
+    const 端末の印 = request.headers.get('X-Firebase-AppCheck') || '';
+    if (await 相手を止めているか(設定, 通した団体, 本人, 本人として読む(本人, 証, 端末の印))) {
+      体の約束.catch(() => {});
+      return 答える(止めの中身({ まで: null }), 503, 許す出どころ);
+    }
+    const 効くenv = 効く環境(env, 設定, 通した団体);
+    const 一日 = await 一日の枠に収まるか(効くenv, {
       企画: 本人.aud,
       人: 本人.sub,
       団体: 団体の形.test(付いた団体) ? 付いた団体 : '',
@@ -383,26 +422,32 @@ export default {
     // AI チャット（流し読みで systemInstruction のあるもの）は、連鎖の先頭の新しい模型から試す。
     // 写真の読み取りは流し読みでも頼んだ模型（3.6）から（3.8・3.7 は写真で 100 秒を超えた）
     const チャットか = 流し読みか && 体の字 !== null && 体の字.indexOf('"systemInstruction":') >= 0;
+    const 何 = チャットか ? 'チャット' : '写真';
+    // 運営者が止めている。上流へは送らず、呼んだ記録にも書かない（AI の失敗ではない）
+    const 止め = 止めているか(設定, 何);
+    if (止め) return 答える(止めの中身(止め), 503, 許す出どころ);
     // 試験で「その模型そのものの答え」を見たいときは、X-Kyudo-No-Chain: 1 を付けると切り替えない
     const 切り替えない = !!request.headers.get('X-Kyudo-No-Chain');
+    const 連鎖 = チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN;
+    // 運営者が順を決めていれば、その順だけを使う（決めた候補）。判定と、切り替えない頼みには効かない
+    const 順 = 判定か || 切り替えない ? null : 設定.順[何];
+    const 決めた = 決めた候補(道, 順, 連鎖);
     // 判定は Decision 2 から、だめなら予備の Decision 1（12/17 本人）。いつもこの順（下の 並べる で入れ替えない）
     let 候補 = 判定か
       ? // 問いの多い頼み（立ち順）は予備の Decision 1 へ移らない（12/18：上限で 1 へ移り、測っていない模型で読んで外れが増えた。
         // 断られたらアプリが今の読み方で読む）
         判定の候補(切り替えない || 判定の問いの数(体の字) > 判定の大きい問い ? null : 体)
-      : 候補の模型たち(
-          道,
-          切り替えない ? '' : チャットか ? env.MODEL_CHAIN_STREAM : env.MODEL_CHAIN,
-          チャットか
-        );
+      : 決めた || 候補の模型たち(道, 切り替えない ? '' : 連鎖, チャットか);
     // 直近に答えた模型から試し、遅いを覚える長さ（6 時間）の間に打ち切った模型は後ろへ（並べる。2026-11-20 本人「並びを自動で直す」）
     if (候補.length > 1 && !判定か) {
       const [答え, 遅い表] = await 模型の約束;
-      候補 = 並べる(候補, 答え, 遅い表);
+      候補 = 決めた
+        ? 決めた順に並べる(決めた, 順, 答え, 遅い表, !チャットか)
+        : 並べる(候補, 答え, 遅い表);
     } else 模型の約束.catch(() => {});
     // 写真の読み取り（チャット・判定でなく、模型を固定しない頼み）は、MODEL_CHAIN_FIRST の模型を頼まれた模型より前に置く。
     // 直近に答えた模型を先に回す（並べる）より前（12/20 本人「helium を先にする順にして」）
-    if (!判定か && !チャットか && !切り替えない && 候補.length > 1) 候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
+    if (!判定か && !チャットか && !切り替えない && !決めた && 候補.length > 1) 候補 = 先頭の模型を置く(候補, String(env.MODEL_CHAIN_FIRST || '').trim());
     // 判定は順番待ち（src/junban.mjs。12/19 本人）。鍵ごとの直近 1 分の量を数え、空きのある鍵を押さえて送る。
     // どの鍵も埋まっていれば、待つ長さ（ミリ秒）を付けて 429 を返す（アプリが待って送り直すか、今の読み方へ替える）
     const 順番 = 判定か ? 順番の口(env) : null;
@@ -446,9 +491,13 @@ export default {
     };
     // AI チャットは、CHAT_DOUJI があれば 2 つの模型に同時に聞く（src/douji.mjs。2026-12-24 本人。いまは検証環境だけ）
     // 写真の読み取り（記録表・立ち順・予定表）も SHASHIN_DOUJI があれば同じ（2026-12-24 本人「うん測って」）。
-    // 前は helium が答えないと 45 秒待ってから 3.6 に聞き、足し算で 1 分を超えていた
-    const 同時の候補 = 判定か || 切り替えない ? [] : 決めた模型たち(道, チャットか ? env.CHAT_DOUJI : env.SHASHIN_DOUJI);
+    // 前は helium が答えないと 45 秒待ってから 3.6 に聞き、足し算で 1 分を超えていた。
+    // 運営者が順を決めていれば、その上から同じ数だけに聞く
+    const いつもの同時 =
+      判定か || 切り替えない ? [] : 決めた模型たち(道, チャットか ? env.CHAT_DOUJI : env.SHASHIN_DOUJI);
+    const 同時の候補 = 決めた ? 決めた.slice(0, いつもの同時.length) : いつもの同時;
     const 最後の有料 = チャットか ? env.CHAT_PAID_MODEL : env.SHASHIN_PAID_MODEL;
+    const 断られた鍵 = (番, 返り) => 待たずに(断られた鍵を書く(env, 番, 返り).catch(() => {}));
     // 模型ごとの体は 1 回だけ作る（写真は 1〜3MB あり、送り直すたびに作ると CPU の上限に近づく。12/24）
     const 模型の体 = new Map();
     const 体を作る = (一つ) => {
@@ -464,7 +513,7 @@ export default {
       return 模型の体.get(一つ.模型);
     };
     const 送り = 同時の候補.length
-      ? await 同時に送る({
+      ? await 同時に送って控える({
           候補: 同時の候補,
           鍵たち,
           始めの鍵: 始めの鍵を選ぶ(鍵たち.length),
@@ -472,15 +521,15 @@ export default {
           有料: 最後の有料
             ? {
                 候補: 決めた模型たち(道, 最後の有料)[0],
-                鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+                鍵たち: String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
                 // 1 日の回数の上限は AI チャットだけ（写真は 12/20 から上限なしで有料の鍵を使っている）
-                ...(チャットか ? { 送ってよいか: () => 有料で送ってよいか(env) } : {}),
+                ...(チャットか ? { 送ってよいか: () => 有料で送ってよいか(効くenv) } : {}),
               }
             : null,
           送り直す訳,
           締め切りの返事,
           ...(チャットか ? {} : { 全体の上限: 全体の締め切り }),
-          断られた鍵: (番, 返り) => 待たずに(断られた鍵を書く(env, 番, 返り).catch(() => {})),
+          断られた鍵,
           一回送る: async (一つ, 鍵, signal) => {
             const 頭 = new Headers({ 'x-goog-api-key': 鍵 });
             if (種) 頭.set('Content-Type', 種);
@@ -499,7 +548,9 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
-      有料の鍵たち: String(env.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+      // 運営者がチャットの順に PAID_MODELS の模型を足しても、有料の鍵では聞かない（この道は、有料の 1 日の回数を数えない）
+      有料の鍵たち:
+        チャットか && 決めた ? [] : String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
       有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
       始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',
@@ -509,6 +560,7 @@ export default {
       骨の字: 体の字,
       種,
       依頼者,
+      断られた鍵,
       // 打ち切った模型を D1 に書く（6 時間後ろへ回す。どの実体からも読む）。待たない
       打ち切りを書く: (模型) => 待たずに(打ち切った模型を書く(env, 模型の種, 模型).catch(() => {})),
     });
@@ -523,6 +575,7 @@ export default {
           送った回数: 送り.送った回数 || 0,
           混んだ: 送り.混んだ || 0,
           遅かった: 送り.遅かった || 0,
+          断られた: 送り.断られた,
         },
         'つながらなかった記録を残せませんでした'
       );
@@ -569,6 +622,8 @@ export default {
         送った回数: 送り.送った回数,
         混んだ,
         遅かった: 送り.遅かった || 0,
+        答えた鍵: 送り.答えた鍵,
+        断られた: 送り.断られた,
       },
       '呼んだ記録を残せませんでした'
     );
@@ -576,7 +631,7 @@ export default {
   },
 
   // 定時の処理（wrangler.toml の [triggers]）。1 時間ごとの見回り（見回りの時刻。本番だけ）と、
-  // 毎日 3:17 JST の片付け（呼んだ記録・通してよいかの控え・1 日の数・1 年を過ぎた改善のための保存）
+  // 毎日 3:17 JST の片付け（呼んだ記録・通してよいかの控え・1 日の数・画面ごとの回数・1 年を過ぎた改善のための保存）
   scheduled(event, env, ctx) {
     if (event && event.cron === 見回りの時刻) {
       ctx.waitUntil(
@@ -590,6 +645,7 @@ export default {
     ctx.waitUntil(古い呼んだ記録を消す(env).catch(() => {}));
     ctx.waitUntil(古い控えを消す(env).catch(() => {}));
     ctx.waitUntil(古い一日の数を消す(env).catch(() => {}));
+    ctx.waitUntil(古い回数を消す(env).catch(() => {}));
     ctx.waitUntil(
       古い保存を消す(env).then(
         (数) => console.log(`古い保存を ${数} 件消しました`),
@@ -697,6 +753,50 @@ export async function 送り直す訳(返事) {
   return null;
 }
 
+/** 断りの返事の写し。読まないままの写しを残すと、元の体を捨てる（cancel）のがいつまでも終わらない */
+const 読み終えた写し = async (返事) =>
+  new Response(await 返事.clone().text().catch(() => ''), { status: 返事.status });
+
+/** 前払いの残高が尽きた・月に使ってよい額に届いた、の 429 の文。「billing」はふつうの上限の文にも入っているので見ない */
+const 支払いの文 = /spend(?:ing)?\s*cap|prepay|credits? (?:is|are|have been)?\s*depleted/i;
+/**
+ * 鍵のせいで断られたとき（送り直す訳 が '鍵'）、記録に残す印「鍵の番号:模型:訳」。使えなくなった鍵を見つけるため（2026-12-23）。
+ * ふつうの上限（429）は、時間がたてば戻るので残さない。402 と、支払いの文の 429 は「支払い」
+ * @returns {Promise<string[]>} 残すものが無ければ空
+ */
+async function 断りの印(返事, 鍵, 模型) {
+  const 上限か = 返事.status === 429;
+  const 払い =
+    返事.status === 402 ||
+    (上限か &&
+      支払いの文.test(
+        await 返事
+          .clone()
+          .text()
+          .catch(() => '')
+      ));
+  return 上限か && !払い ? [] : [`${鍵}:${模型}:${払い ? '支払い' : 返事.status}`];
+}
+
+/** 同時に送る（src/douji.mjs）に、どの鍵で答え・どの鍵が断られたかの番号を足す（上流へ送る の返りと同じ形） */
+async function 同時に送って控える(注文) {
+  const 名 = new WeakMap();
+  const 断られた = [];
+  const 有料の鍵たち = (注文.有料 && 注文.有料.鍵たち) || [];
+  const 送り = await 同時に送る({
+    ...注文,
+    一回送る: async (一つ, 鍵, signal) => {
+      const 返り = await 注文.一回送る(一つ, 鍵, signal);
+      const 番 = 注文.鍵たち.indexOf(鍵);
+      const どれ = 番 >= 0 ? String(番 + 1) : `有${有料の鍵たち.indexOf(鍵) + 1}`;
+      名.set(返り, どれ);
+      if ((await 送り直す訳(返り)) === '鍵') 断られた.push(...(await 断りの印(返り, どれ, 一つ.模型)));
+      return 返り;
+    },
+  });
+  return { ...送り, 答えた鍵: (送り.返事.status === 200 && 名.get(送り.返事)) || '', 断られた };
+}
+
 /**
  * 人（証の sub）ごとの回数の上限に収まるか。上限の仕組みが無ければ通す（守りが1つ減るだけ）。
  * 数え は使う上限（Gemini の中継は env.RATE、保存は env.RATE_HOZON）。既定で片方へ寄せない
@@ -736,10 +836,10 @@ function CORSの頭(出どころ) {
   };
 }
 
-function 答える(中身, 状態, 出どころ) {
+function 答える(中身, 状態, 出どころ, 見出し = {}) {
   return new Response(JSON.stringify(中身), {
     status: 状態,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORSの頭(出どころ) },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORSの頭(出どころ), ...見出し },
   });
 }
 
@@ -865,6 +965,9 @@ export async function 上流へ送る(注文) {
   };
   // 最後の模型の 1 回の呼び出しが、一回の上限まで待っても答えの頭が来なかった（下で 503 を返す）
   let 締め切りを過ぎた = false;
+  // どの鍵へ送っているか（番号。鍵そのものは残さない）と、鍵のせいで断られたもの
+  let 今の鍵 = '';
+  const 断られた = [];
   // 枠切れ（429）の返事。最後に当たったのが断られる鍵（403）でも、使う人には枠切れと伝える（12/24：無料枠の使えない
   // 鍵が混ざり、アプリが「ログインしている人だけが使えます」と誤って出した）
   let 枠切れの返事 = null;
@@ -891,6 +994,8 @@ export async function 上流へ送る(注文) {
     for (;;) {
       const 頭 = new Headers();
       頭.set('x-goog-api-key', 並び ? 並び[位置] : 鍵たち[番]);
+      今の鍵 =
+        位置 < 鍵たち.length ? String(((番 + 位置) % 鍵たち.length) + 1) : `有${位置 - 鍵たち.length + 1}`;
       if (種) 頭.set('Content-Type', 種);
       if (依頼者) 頭.set('x-goog-api-client', 依頼者);
       // 上限を過ぎたら打ち切る。次の模型があれば次へ。最後の模型は 1 回の上限（95 秒）で打ち切って「締め切り」の 503 を返す
@@ -946,6 +1051,8 @@ export async function 上流へ送る(注文) {
           混んだ,
           送った回数,
           遅かった,
+          答えた鍵: '',
+          断られた,
         };
       }
       使った = 番;
@@ -969,6 +1076,12 @@ export async function 上流へ送る(注文) {
         break;
       }
       const 訳 = await 送り直す訳(返事);
+      if (訳 === '鍵') {
+        断られた.push(...(await 断りの印(返事, 今の鍵, 候補[順].模型)));
+        // 無料の鍵が（ふつうの上限でなく）断られた。訳の文も残す（kagi_kotowari。有料の鍵は番号が別なので入れない）
+        if (注文.断られた鍵 && 返事.status !== 429 && !今の鍵.startsWith('有'))
+          注文.断られた鍵(Number(今の鍵) - 1, await 読み終えた写し(返事));
+      }
       if (返事 && 返事.status === 429 && !枠切れは分) {
         const 分 = await 分の上限か(返事);
         if (!枠切れの返事 || 分)
@@ -999,7 +1112,8 @@ export async function 上流へ送る(注文) {
   if (締め切りを過ぎた) 返事 = 締め切りの返事();
   else if (枠切れの返事 && 返事 && (返事.status === 403 || 返事.status === 401 || (枠切れは分 && 返事.status === 429)))
     返事 = 枠切れの返事;
-  return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた };
+  const 答えた鍵 = 返事 && 返事.status === 200 && !返事.空の流れ ? 今の鍵 : '';
+  return { 返事, 使った, 使った模型, 混んだ, 送った回数, 遅かった, 締め切りを過ぎた, 答えた鍵, 断られた };
 }
 
 /** 見回りの定時（Cloudflare の cron。wrangler.toml の [triggers] と同じ字にする） */
@@ -1029,7 +1143,12 @@ export async function 見回る(env, 道具 = {}) {
   if (答え.模型 && 今() - 答え.時 < 見回りの間) return { 見回った: false, 訳: '使われている' };
   const 遅い表 = await 最近打ち切った模型たち(env, 種, 今());
   const 道 = '/v1beta/models/gemini-3.6-flash:streamGenerateContent';
-  const 候補 = 並べる(候補の模型たち(道, env.MODEL_CHAIN_STREAM, true), 答え, 遅い表, 今());
+  // 運営者が順を決めていれば、その 1 番目を見る（使う人の最初の 1 問と同じ相手）
+  const 順 = (await 設定を読む(env, { 今: 今() })).順.チャット;
+  const 決めた = 決めた候補(道, 順, env.MODEL_CHAIN_STREAM);
+  const 候補 = 決めた
+    ? 決めた順に並べる(決めた, 順, 答え, 遅い表, false, 今())
+    : 並べる(候補の模型たち(道, env.MODEL_CHAIN_STREAM, true), 答え, 遅い表, 今());
   const 相手 = 候補[0];
   if (!相手 || !相手.模型) return { 見回った: false, 訳: '連鎖が無い' };
   const 止め = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1043,12 +1162,12 @@ export async function 見回る(env, 道具 = {}) {
   const 始め = 今();
   let 状態;
   let 空 = false;
+  const 鍵の番 = (道具.鍵の番 ?? Math.floor(Math.random() * 鍵たち.length)) % 鍵たち.length;
+  let 断られた = [];
+  let 断りの写し = null;
   try {
     const 頭 = new Headers();
-    頭.set(
-      'x-goog-api-key',
-      鍵たち[(道具.鍵の番 ?? Math.floor(Math.random() * 鍵たち.length)) % 鍵たち.length]
-    );
+    頭.set('x-goog-api-key', 鍵たち[鍵の番]);
     頭.set('Content-Type', 'application/json');
     const 返り = await 送る(上流 + 相手.道 + '?alt=sse', {
       method: 'POST',
@@ -1062,6 +1181,10 @@ export async function 見回る(env, 道具 = {}) {
     const 返事 = await 流れの先頭を見る(返り, 相手.道);
     状態 = 返事 ? 返事.status : 0;
     空 = !!(返事 && 返事.空の流れ);
+    if (返事 && (await 送り直す訳(返事)) === '鍵') {
+      断られた = await 断りの印(返事, String(鍵の番 + 1), 相手.模型);
+      if (返事.status !== 429) 断りの写し = await 読み終えた写し(返事);
+    }
     if (返事 && 返事.body) await 返事.body.cancel().catch(() => {});
   } catch {
     状態 = 0;
@@ -1070,6 +1193,7 @@ export async function 見回る(env, 道具 = {}) {
   }
   const 先頭まで = 今() - 始め;
   const 答えた = 状態 === 200 && !空 && !打ち切った;
+  if (断りの写し) await 断られた鍵を書く(env, 鍵の番, 断りの写し, 今()).catch(() => {});
   await 呼んだ記録を残す(
     env,
     {
@@ -1083,6 +1207,8 @@ export async function 見回る(env, 道具 = {}) {
       遅かった: 打ち切った ? 1 : 0,
       印: '',
       前ぶれ: 0,
+      答えた鍵: 答えた ? String(鍵の番 + 1) : '',
+      断られた,
     },
     今()
   ).catch(() => {});
@@ -1425,6 +1551,35 @@ export function 見出しを整える(元) {
   return 頭;
 }
 
+/** 模型を含む上流の道。[1] 前・[2] 模型・[3] 後ろ */
+const 模型の道 = /^(\/(?:v1beta|v1)\/models\/)([^/:]+)(:(?:generateContent|streamGenerateContent))$/;
+
+/**
+ * 運営者の決めた順（src/unei.mjs の 順）の候補。決めていない・連鎖に無い模型を名指しした頼み（試験など）は null で、
+ * 今までどおりの並びを使う
+ * @param {string} 道
+ * @param {{模型: string[]}|null} 順
+ * @param {string|undefined} 連鎖 いつもの並び。アプリが頼む模型は、必ずこの中にある
+ */
+export function 決めた候補(道, 順, 連鎖) {
+  const m = 順 && String(道).match(模型の道);
+  const いつも = String(連鎖 || '').split(',').map((x) => x.trim());
+  if (!m || !いつも.includes(m[2])) return null;
+  return 順.模型.map((模型) => ({ 模型, 道: m[1] + 模型 + m[3] }));
+}
+
+/**
+ * 決めた順に、自動の並べ直し（並べる）をかける。順を変える前の答えと打ち切りは忘れる
+ * （残すと、変えたのに前の模型から試す）。先頭は固定 … 写真の読み取り。1 番目はいつも最初で、残りだけを並べ直す
+ *（MODEL_CHAIN_FIRST と同じ扱い）
+ */
+export function 決めた順に並べる(決めた, 順, 答え, 遅い表, 先頭は固定, 今 = Date.now()) {
+  const 後の答え = 答え.時 > 順.時 ? 答え : null;
+  const 後の遅い = new Map([...遅い表].filter(([, 時]) => 時 > 順.時));
+  const 固定 = 先頭は固定 ? 1 : 0;
+  return [...決めた.slice(0, 固定), ...並べる(決めた.slice(固定), 後の答え, 後の遅い, 今)];
+}
+
 /**
  * 模型の切り替えの候補。要求された模型を先頭に、連鎖（MODEL_CHAIN。, 区切り。新しい順）の
  * 残りを並べた順に返す。要求した模型が連鎖に無い、または模型を含まない道（一覧）は、そのまま 1 つだけ。
@@ -1434,9 +1589,7 @@ export function 見出しを整える(元) {
  * @returns {{模型:string, 道:string}[]}
  */
 export function 候補の模型たち(道, 連鎖, 頭から = false) {
-  const m = String(道).match(
-    /^(\/(?:v1beta|v1)\/models\/)([^/:]+)(:(?:generateContent|streamGenerateContent))$/
-  );
+  const m = String(道).match(模型の道);
   if (!m) return [{ 模型: '', 道 }];
   const 並び = String(連鎖 || '')
     .split(',')
@@ -1664,21 +1817,7 @@ export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
       return 答え(控え);
     }
   }
-  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
-  const 読む =
-    道具.読む ||
-    ((道, 中身) =>
-      fetch(根 + 道, {
-        method: 中身 ? 'POST' : 'GET',
-        // 端末の App Check の印をそのまま添える。Firestore で App Check を強いると、印の無い読みは断られ、
-        // 全員が「通さない」になる（2026-11-13。強いる前に気づいた）
-        headers: {
-          Authorization: 'Bearer ' + 証,
-          'Content-Type': 'application/json',
-          ...(道具.印 ? { 'X-Firebase-AppCheck': 道具.印 } : {}),
-        },
-        body: 中身 ? JSON.stringify(中身) : undefined,
-      }));
+  const 読む = 道具.読む || 本人として読む(本人, 証, 道具.印);
   let 通す;
   let 見つけた団体 = 団体;
   try {
@@ -1704,6 +1843,42 @@ export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
     if (道具.待たずに) 道具.待たずに(書く);
   }
   return 答え(新);
+}
+
+/** その人の証で Firestore を読む口。(道, 問い?) → Response */
+function 本人として読む(本人, 証, 印) {
+  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
+  return (道, 中身) =>
+    fetch(根 + 道, {
+      method: 中身 ? 'POST' : 'GET',
+      // 端末の App Check の印をそのまま添える。Firestore で App Check を強いると、印の無い読みは断られ、
+      // 全員が「通さない」になる（2026-11-13。強いる前に気づいた）
+      headers: {
+        Authorization: 'Bearer ' + 証,
+        'Content-Type': 'application/json',
+        ...(印 ? { 'X-Firebase-AppCheck': 印 } : {}),
+      },
+      body: 中身 ? JSON.stringify(中身) : undefined,
+    });
+}
+
+/**
+ * 運営者が、この団体か、この部員の AI を止めているか。部員がだれかは、止めた人のいる団体のときだけ、所属の証を読んで見分ける。
+ * 証がもう無い人は、ログインを止められて証を消された人とみなす（通してよい人かの控えは 10 分残る）。
+ * Firestore に届かないときは止めない（同じ団体の、止めていない人まで使えなくなる）
+ */
+async function 相手を止めているか(設定, 団体, 本人, 読む) {
+  if (団体を止めているか(設定, 団体, 'AI')) return true;
+  if (本人.firebase?.sign_in_provider !== 'anonymous' || !部員を選んでいるか(設定, 団体)) return false;
+  try {
+    const r = await 読む(`/member_claims/${encodeURIComponent(本人.sub)}`);
+    if (r.status >= 500 || r.status === 429) throw new Error('届かない ' + r.status);
+    if (!r.ok) return true;
+    return 部員を止めているか(設定, 団体, (await r.json()).fields?.memberId?.stringValue, 'AI');
+  } catch (e) {
+    console.warn('所属の証を読めず、止めている部員か分かりませんでした', e && e.message);
+    return false;
+  }
 }
 
 /** 団体が分かっているとき：その人の証で groups/{団体} を 1 回読めるか（決まりが決める） */
@@ -1796,6 +1971,19 @@ export async function 呼んだ記録を書き足す(env, 行, 記録) {
       String(記録.印 || '')
     )
     .run();
+  await 鍵を書く(env, 行, 記録);
+}
+
+/**
+ * 答えた鍵と断られた鍵の番号を、呼んだ行に書く。0010 の表を流す前でも呼んだ記録そのものは残るよう、別の文にして、
+ * 書けなくても黙って捨てる
+ */
+async function 鍵を書く(env, 行, { 答えた鍵 = '', 断られた = [] }) {
+  if (!行 || (!答えた鍵 && !断られた.length)) return;
+  await env.KAIZEN_DB.prepare('UPDATE chukei_calls SET kagi = ?2, kotowari = ?3 WHERE rowid = ?1')
+    .bind(行, 答えた鍵, 断られた.join(' '))
+    .run()
+    .catch(() => {});
 }
 
 /**
@@ -1806,7 +1994,7 @@ export async function 呼んだ記録を残す(env, 記録, 今 = Date.now()) {
   const 種 = 道の種(記録.道);
   const 頼んだ模型 = 道の模型(記録.道);
   // appcheck … App Check の印の様子（ok・none・bad）。pre_ms … 受けてから上流へ送り始めるまで（前ぶれ。証・通してよいか・回数・体）
-  await env.KAIZEN_DB.prepare(
+  const 結果 = await env.KAIZEN_DB.prepare(
     'INSERT INTO chukei_calls (at, project, kind, requested, used, status, first_ms, sends, busy, slow, appcheck, pre_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)'
   )
     .bind(
@@ -1824,6 +2012,7 @@ export async function 呼んだ記録を残す(env, 記録, 今 = Date.now()) {
       Number(記録.前ぶれ) || 0
     )
     .run();
+  await 鍵を書く(env, 結果 && 結果.meta && 結果.meta.last_row_id, 記録);
 }
 
 export async function 古い呼んだ記録を消す(env, 今 = Date.now()) {
