@@ -6,7 +6,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 期限を延ばす, 頼みを読む, 延ばせる持ち } from '../src/enchou.mjs';
+import { 期限を延ばす, 頼みを読む, 延ばせる持ち, 配った団体の印 } from '../src/enchou.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
 
 const 企画 = 'kyudoscoremanager';
@@ -320,4 +320,29 @@ test('片付けの途中（道しるべだけ先に消えた）なら、共有�
     [`live_sessions/${団の枝}/練習/state/期限`]: null,
     [`live_view/${見の枝}/練習/state/期限`]: null,
   });
+});
+
+test('よその団体が配ったリンクは、道しるべに枝を書いても延ばせない（12/31）', async () => {
+  const 体 = { 団体, 名前: '練習', 持ち: 24 * 時間 };
+  const 自分の印 = await 配った団体の印(団の枝);
+  const よその印 = await 配った団体の印('h'.repeat(32));
+  const 聞く = async (印) => {
+    const 雲 = 偽の雲(ふつうの雲({ ライブ: { live_limit_groups: 印 } }));
+    const { 状態 } = await 期限を延ばす(頼む(体), env, 団体の人, { 送る: 雲.送る, 今 });
+    assert.equal(雲.書いたもの.length, 状態 === 200 ? 1 : 0);
+    return 状態;
+  };
+  assert.equal(await 聞く({ [共の枝]: 自分の印, [見の枝]: 自分の印 }), 200);
+  assert.equal(await 聞く({}), 200, '前の版のアプリが配ったリンク（印なし）は延ばせる');
+  assert.equal(await 聞く({ [共の枝]: よその印, [見の枝]: よその印 }), 404);
+  assert.equal(await 聞く({ [共の枝]: 自分の印, [見の枝]: よその印 }), 404, 'よその閲覧の枝を組み合わせた');
+  assert.equal(await 聞く({ [共の枝]: 自分の印 }), 404, '印の無いよその閲覧の枝を組み合わせた');
+});
+
+test('運営者が止めている団体のライブは延ばせない（12/31）', async () => {
+  const 帳面 = ふつうの雲().文書[`group_accounts/${団体}`];
+  const 雲 = 偽の雲(ふつうの雲({ 文書: { [`group_accounts/${団体}`]: { ...帳面, stopped: true } } }));
+  const { 状態 } = await 期限を延ばす(頼む({ 団体, 名前: '練習', 持ち: 24 * 時間 }), env, 団体の人, { 送る: 雲.送る, 今 });
+  assert.equal(状態, 403);
+  assert.equal(雲.書いたもの.length, 0);
 });

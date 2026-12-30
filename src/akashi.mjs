@@ -121,7 +121,8 @@ export async function 古い証を消す(request, env, 本人, 道具 = {}) {
   try {
     // 人：団体アカウントか、在籍している部員か（/enchou と同じ見方）
     const 帳面 = await 文書を読む(`group_accounts/${団体}`);
-    if (!帳面) return { 状態: 403, 中身: { error: 'この団体の証は片付けられません' } };
+    if (!帳面 || 真偽の欄(帳面.stopped))
+      return { 状態: 403, 中身: { error: 'この団体の証は片付けられません' } };
     const 匿名 = !!(本人.firebase && 本人.firebase.sign_in_provider === 'anonymous');
     let 通す = false;
     if (!匿名) {

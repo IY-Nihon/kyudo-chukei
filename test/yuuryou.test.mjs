@@ -6,7 +6,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert';
-import { 上流へ送る, 枠切れを忘れる, 段で考える体, 先頭の模型を置く } from '../src/hontai.mjs';
+import { 上流へ送る, 枠切れを忘れる, 段で考える体, 体の骨, 先頭の模型を置く } from '../src/hontai.mjs';
 
 const 道 = (模型) => `/v1beta/models/${模型}:generateContent`;
 
@@ -106,6 +106,9 @@ test('helium の体：考える量 0 は low に替え、無ければ low を足
   assert.match(字(段で考える体(体無, 'low')), /"generationConfig":\{"thinkingConfig":\{"thinkingLevel":"low"\},"responseMimeType"/);
   const 体他 = new TextEncoder().encode('{"generationConfig":{"thinkingConfig":{"thinkingBudget":512}}}');
   assert.strictEqual(字(段で考える体(体他, 'low')), 字(体他), '頼んだ人が決めた量は替えない');
+  // 中継が先に作った骨の字を渡しても同じ
+  for (const 体 of [体0, 体無, 体他])
+    assert.strictEqual(字(段で考える体(体, 'low', 体の骨(体).字)), 字(段で考える体(体, 'low')));
 });
 
 test('写真の読み取りの先頭の模型：頼まれた模型より前に置く', () => {

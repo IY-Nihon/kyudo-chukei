@@ -18,6 +18,9 @@
  *   ・人：団体アカウント（証のメールが確認済みで、団体の帳面 group_accounts のメールと同じ）か、
  *        部員（所属の証 member_claims/{uid} がその団体で、名簿にいて在籍している。src/zaiseki.mjs）
  *   ・ライブ：団体の文書の liveSecret（団体の枝）の live_sessions/{枝}/{名前}/state に、配った枝（共有の枝）がある
+ *        道しるべは団体の人なら誰でも書けるので、よその団体の枝を書いて延ばされないよう、配ったときに置いた団体の印
+ *        （live_limit_groups/{共有の枝と閲覧の枝}＝団体の枝の SHA-256）と比べる。どちらにも印の無い（前の版のアプリが
+ *        配った）リンクは比べない（12/31）
  *   ・期限：配った枝の期限がまだ切れていない。新しい期限は今から 持ち（12 時間・24 時間・7 日のどれか）で、今の期限より後
  *   新しい期限は、配った枝と閲覧の枝の期限（live_limits）と、盤面・閲覧用の写し・団体の枝の道しるべの 期限 に書く
  */
@@ -38,6 +41,12 @@ const 名前に使えない = {
 /** 枝の形（database.rules.json と同じ 20〜64 字） */
 const 枝の形 = (枝) =>
   typeof 枝 === 'string' && 枝.length >= 20 && 枝.length <= 64 && !名前に使えない.test(枝);
+
+/** 配った団体の印（アプリの src/storeShared.js の 配った団体の印 と同じ） */
+export async function 配った団体の印(団の枝) {
+  const 値 = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(団の枝));
+  return [...new Uint8Array(値)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 const 字の欄 = (欄) => (欄 && typeof 欄.stringValue === 'string' ? 欄.stringValue : '');
 const 字の欄の真偽 = (欄) => !!(欄 && 欄.booleanValue === true);
@@ -113,7 +122,9 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
       文書を読む(`group_accounts/${団体}`),
       文書を読む(`groups/${団体}`),
     ]);
-    if (!帳面) return { 状態: 403, 中身: { error: 'この団体のライブは延ばせません' } };
+    // 運営者が止めている団体（帳面の stopped）も延ばせない。口座を止めても、出ている証は最長 1 時間使える
+    if (!帳面 || 字の欄の真偽(帳面.stopped))
+      return { 状態: 403, 中身: { error: 'この団体のライブは延ばせません' } };
     const 匿名 = !!(本人.firebase && 本人.firebase.sign_in_provider === 'anonymous');
     let 通す = false;
     if (!匿名) {
@@ -146,7 +157,15 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
     if (!枝の形(共の枝)) return { 状態: 404, 中身: { error: 'このライブは配られていません' } };
 
     // 期限：まだ切れていない・今より後へ
-    const 今の期限 = await RTDBを読む(`live_limits/${共の枝}`);
+    const [今の期限, 共の印, 見の印] = await Promise.all([
+      RTDBを読む(`live_limits/${共の枝}`),
+      RTDBを読む(`live_limit_groups/${共の枝}`),
+      見の枝 ? RTDBを読む(`live_limit_groups/${見の枝}`) : null,
+    ]);
+    // 片方だけの印も断る（自分の団体の共有の枝に、よその団体の閲覧の枝を組み合わせた道しるべ）
+    const あるはずの印 = 共の印 === null && 見の印 === null ? null : await 配った団体の印(団の枝);
+    if (共の印 !== あるはずの印 || (見の枝 && 見の印 !== あるはずの印))
+      return { 状態: 404, 中身: { error: 'このライブは配られていません' } };
     if (typeof 今の期限 !== 'number' || 今の期限 <= 今)
       return {
         状態: 410,

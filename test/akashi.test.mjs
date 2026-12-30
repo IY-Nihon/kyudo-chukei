@@ -162,6 +162,10 @@ test('在籍している部員は呼べる。卒業した部員・よその団�
   const 未確認 = Object.assign({}, 団体の人, { email_verified: false });
   雲 = 偽の雲(ふつうの雲());
   assert.strictEqual((await 古い証を消す(頼む({ 団体, memberId: 'm1' }), env, 未確認, { 送る: 雲.送る, 今 })).状態, 403);
+  // 運営者が止めている団体（12/31）
+  const 止め = { email: 'club@example.com', id: 団体, verified: true, stopped: true };
+  雲 = 偽の雲(ふつうの雲({ [`group_accounts/${団体}`]: 止め }));
+  assert.strictEqual((await 古い証を消す(頼む({ 団体, memberId: 'm1' }), env, 団体の人, { 送る: 雲.送る, 今 })).状態, 403);
   assert.deepStrictEqual(雲.消した, []);
 });
 

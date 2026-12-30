@@ -361,8 +361,8 @@ export default {
     if (await 印で止めるか()) return 印で断る();
     // 1 日の回数の上限（src/ichinichi.mjs）。返事は Gemini の 1 日の枠切れと同じ形にする。アプリは
     // 「PerDayPerProject」で 1 日の上限と見分け、送り直さずに「夕方に戻ります」と知らせる
-    // 見出しが無いときは、通すときに名簿から見つけた団体で数える（見出しを外すと団体の上限が効かなかった。S4）
-    const 付いた団体 = request.headers.get('X-Kyudo-Group') || 通した団体 || '';
+    // 数えるのは、通した団体（見出しの団体か、見出しが無い・形が違うときは名簿から見つけた団体）。見出しの字のまま数えると、
+    // 形の違う字を付けるだけで団体の上限を抜けられた（12/31）
     const 設定 = await 設定の約束;
     // 運営者が、この団体かこの人の AI を止めている（src/unei.mjs の 相手）。1 日の回数にも数えない
     const 端末の印 = request.headers.get('X-Firebase-AppCheck') || '';
@@ -374,7 +374,7 @@ export default {
     const 一日 = await 一日の枠に収まるか(効くenv, {
       企画: 本人.aud,
       人: 本人.sub,
-      団体: 団体の形.test(付いた団体) ? 付いた団体 : '',
+      団体: 通した団体,
     });
     if (!一日.収まる) {
       体の約束.catch(() => {});
@@ -521,7 +521,7 @@ export default {
         模型の体.set(
           一つ.模型,
           段で考える模型[一つ.模型]
-            ? 段で考える体(体, 段で考える模型[一つ.模型])
+            ? 段で考える体(体, 段で考える模型[一つ.模型], 体の字)
             : チャットか || 一つ.模型 === 道の模型(道)
               ? チャットの考えを絞る(体, 一つ.模型, 一つ.道)
               : 考えない体(体, 一つ.道, 体の字)
@@ -564,9 +564,10 @@ export default {
       ...(判定か ? { 待ちの上限: 判定の待ちを決める(判定の問いの数(体の字)), 遅いを覚えない: true } : {}),
       頼んだ模型: 道の模型(道) || undefined,
       鍵たち,
-      // 運営者がチャットの順に PAID_MODELS の模型を足しても、有料の鍵では聞かない（この道は、有料の 1 日の回数を数えない）
+      // チャットは、この道では有料の鍵を使わない（この道は、有料の 1 日の回数を数えない。運営者が順に PAID_MODELS の模型を
+      // 足したときも、X-Kyudo-No-Chain で模型を名指ししたときも。12/31）
       有料の鍵たち:
-        チャットか && 決めた ? [] : String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
+        チャットか ? [] : String(効くenv.GEMINI_PAID_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean),
       有料の模型: String(env.PAID_MODELS || '').split(',').map((x) => x.trim()).filter(Boolean),
       始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
       search: url.search || '',
@@ -1041,7 +1042,7 @@ export async function 上流へ送る(注文) {
             候補[順].体を作る
               ? 候補[順].体を作る()
               : 段で考える模型[候補[順].模型]
-              ? 段で考える体(体, 段で考える模型[候補[順].模型])
+              ? 段で考える体(体, 段で考える模型[候補[順].模型], 骨の字)
               : 候補[順].模型 !== 頼んだ模型
               ? チャットの考えを絞る(考えない体(体, 候補[順].道, 骨の字), 候補[順].模型, 候補[順].道)
               : チャットの考えを絞る(体, 候補[順].模型, 候補[順].道)),
@@ -1311,20 +1312,19 @@ export const 段で考える模型 = { 'gemini-4-helium': 'low', 'gemini-helium'
 
 /**
  * 段で考える模型へ送る体。アプリの「考える量 0」（thinkingBudget 0）は段に替え、thinkingConfig が無ければ段を足す。
- * 頼んだ人がほかの量を決めているときは替えない。写真の base64 はなめない（後ろから探す）
+ * 頼んだ人がほかの量を決めているときは替えない。体に thinkingConfig があるかは骨の字で見る。体を探すと、無いときに
+ * 写真の base64 を端までなめ、写しも 2 回作っていた（3MB で 4ms。CPU の上限は 10ms。12/31）
+ * @param {string|null} [骨の字] 体の骨の字（中継が先に作ったもの。無ければここで作る）
  */
-export function 段で考える体(体, 段) {
+export function 段で考える体(体, 段, 骨の字) {
   if (!体 || !体.byteLength) return 体;
+  const 段の量 = `"thinkingLevel":"${段}"`;
+  const 文 = typeof 骨の字 === 'string' ? 骨の字 : 体の骨(体).字;
+  if (文.indexOf('"thinkingConfig":') < 0) return 考える量を差す(体, 段の量);
   const 元 = バイトに(体);
   const 零 = new TextEncoder().encode('"thinkingConfig":{"thinkingBudget":0}');
   const i = 後ろからバイトの場所(元, 零);
-  const 差す = `"thinkingConfig":{"thinkingLevel":"${段}"}`;
-  if (i >= 0) return つなぐ(元.subarray(0, i), 差す, 元.subarray(i + 零.length));
-  if (体の骨(体).字.indexOf('"thinkingConfig":') >= 0) return 体;
-  const 量の体 = 考える量を差す(体, 0);
-  const 新 = バイトに(量の体);
-  const j = 後ろからバイトの場所(新, 零);
-  return j >= 0 ? つなぐ(新.subarray(0, j), 差す, 新.subarray(j + 零.length)) : 体;
+  return i < 0 ? 体 : つなぐ(元.subarray(0, i), `"thinkingConfig":{${段の量}}`, 元.subarray(i + 零.length));
 }
 
 /** 決めた模型（CHAT_DOUJI・CHAT_PAID_MODEL。, 区切り）へ送る候補。アプリが頼んだ模型に関わらず、その模型の道にする */
@@ -1348,14 +1348,14 @@ export function 先頭の模型を置く(候補, 先頭) {
   return [{ 模型: 先頭, 道 }, ...候補.filter((x) => x.模型 !== 先頭)];
 }
 
-/** 体の generationConfig に thinkingConfig（考える量）をバイトのまま差し込む。差せない形ならそのまま返す */
+/** 体の generationConfig に thinkingConfig（中身：量の数か、段の字）をバイトのまま差し込む。差せない形ならそのまま返す */
 function 考える量を差す(体, 量) {
   const 元 = バイトに(体);
   // 終わりの空白を飛ばして、最後が } の体だけ（JSON の物）
   let 末 = 元.length - 1;
   while (末 >= 0 && 空白か(元[末])) 末--;
   if (末 < 1 || 元[末] !== 0x7d) return 体;
-  const 差す = `"thinkingConfig":{"thinkingBudget":${量}}`;
+  const 差す = `"thinkingConfig":{${typeof 量 === 'number' ? `"thinkingBudget":${量}` : 量}}`;
   // generationConfig は写真（contents）のあとに来るので、後ろから探す（写真の base64 をなめない）
   const i = 後ろからバイトの場所(元, 字の印.generationConfig);
   if (i >= 0) {

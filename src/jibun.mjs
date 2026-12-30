@@ -353,6 +353,7 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
       if (四桁の形.test(字(証の欄.personalId)))
         return { 状態: 403, 中身: { error: '4 桁の個人ID は使えなくなりました' } };
       const 帳面の欄 = (帳面 && 帳面.fields) || {};
+      if (真偽(帳面の欄.stopped)) return { 状態: 403, 中身: { error: 'この団体は止められています' } };
       if (!帳面 || !真偽(帳面の欄.verified))
         return { 状態: 403, 中身: { error: '団体のメールアドレスの確認がまだです' } };
       // URL の道には % で表して入れる（id に ? や # や日本語が入っていても届くように）

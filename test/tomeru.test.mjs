@@ -267,9 +267,10 @@ test('決めた順（チャット）：有料の鍵で使う模型を足して�
   assert.deepEqual(heliumの鍵().sort(), ['free1', 'free2', 'free3']);
   await 場.写真();
   assert.ok(heliumの鍵().includes('paid1'), '写真は今までどおり');
+  // 模型を名指しする見出しでも同じ（前は有料の鍵で聞けて、1 日の上限を抜けられた。12/31）
   const 決めない = await 中継を立てる({ 上流: 上限切れ });
   await 決めない.チャット({ 模型: 'gemini-4-helium', 頭: { 'X-Kyudo-No-Chain': '1' } });
-  assert.equal(決めない.送った.at(-1).鍵, 'paid1', '順を決めていない名指し（測り）は今までどおり');
+  assert.deepEqual([...new Set(決めない.送った.map((x) => x.鍵))].sort(), ['free1', 'free2', 'free3']);
 });
 
 test('設定が読めなくても、AI は今までどおり答える', async () => {

@@ -357,6 +357,8 @@ test('断る：鍵が無い（404）・匿名でない・所属の証が無い�
   }
   const 確認まだ = 団体の文書({ [`/group_accounts/${団体}`]: { verified: false } });
   assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 確認まだ)).状態, 403);
+  const 止め = 団体の文書({ [`/group_accounts/${団体}`]: { verified: true, stopped: true } });
+  assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 止め)).状態, 403, '止めている団体の記録を渡した（12/31）');
   const 四桁 = 団体の文書({
     [`/member_claims/${本人.sub}`]: { groupId: 団体, memberId: 'm1', personalId: '1234' },
   });
