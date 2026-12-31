@@ -292,6 +292,27 @@ test('差分：自分の写った記録を絞って返し、写っていない�
   assert.deepStrictEqual(後.中身.消えた, []);
 });
 
+test('交代が配列（空いた番号は null）で入っている記録でも、交代する前の自分の射を消さない（12/31）', () => {
+  const 出 = 自分の行だけにする(
+    {
+      id: 's1',
+      archers: [
+        {
+          name: '山田 太郎',
+          memberId: 'm1',
+          marks: ['○', '×', '○'],
+          substitutions: [null, '佐藤 花子'],
+          substitutionIds: [null, 'm2'],
+        },
+      ],
+    },
+    'm1',
+    '山田 太郎'
+  );
+  assert.deepStrictEqual(出.archers[0].marks, ['○', '', '']);
+  assert.deepStrictEqual(出.archers[0].substitutions, { 1: 他の人 });
+});
+
 test('差分・全部はページに分けて返し、続きで次のページを読む', async () => {
   const 多い = {};
   for (let i = 0; i < ページ + 5; i++)
@@ -358,7 +379,11 @@ test('断る：鍵が無い（404）・匿名でない・所属の証が無い�
   const 確認まだ = 団体の文書({ [`/group_accounts/${団体}`]: { verified: false } });
   assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 確認まだ)).状態, 403);
   const 止め = 団体の文書({ [`/group_accounts/${団体}`]: { verified: true, stopped: true } });
-  assert.strictEqual((await 呼ぶ({ 団体, 形: '差分' }, 止め)).状態, 403, '止めている団体の記録を渡した（12/31）');
+  assert.strictEqual(
+    (await 呼ぶ({ 団体, 形: '差分' }, 止め)).状態,
+    403,
+    '止めている団体の記録を渡した（12/31）'
+  );
   const 四桁 = 団体の文書({
     [`/member_claims/${本人.sub}`]: { groupId: 団体, memberId: 'm1', personalId: '1234' },
   });

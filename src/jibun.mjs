@@ -183,8 +183,22 @@ function 矢所の並び(値) {
   return 出;
 }
 
+/**
+ * 射番を鍵にした入れ物の形にそろえる（アプリの syncRules の 番号の入れ物にそろえる と同じ）。ライブを受け取った端末が保存した
+ * 記録には、交代が [null, '名前'] の配列で入ることがある。null の位置を「交代した」と数えると、交代する前の射が消える（12/31）
+ */
+function 番号の入れ物にそろえる(値) {
+  if (!値 || typeof 値 !== 'object') return {};
+  if (!Array.isArray(値)) return 値;
+  return Object.fromEntries(Object.entries(値).filter(([, 中]) => 中 != null));
+}
+
 /** 自分の列を、自分の射と自分の名前だけにする（chatScope の 射手を絞る と同じ） */
-function 射手を絞る(射手, 自分id, 自分名) {
+function 射手を絞る(元の射手, 自分id, 自分名) {
+  const 射手 = Object.assign({}, 元の射手, {
+    substitutions: 番号の入れ物にそろえる(元の射手.substitutions),
+    substitutionIds: 番号の入れ物にそろえる(元の射手.substitutionIds),
+  });
   const 自分の名前か = (名前) => !!名前 && !!自分名 && 名前 === 自分名;
   const 自分の列 =
     (自分id && 射手.memberId === 自分id) || ((!自分id || !射手.memberId) && 自分の名前か(射手.name));
