@@ -167,6 +167,18 @@ test('送れなかった回は、同じアドレスの 1 日 5 通に数えな�
     assert.equal((await 頼む(満杯, { 通信元: `5.5.5.${i}` })).中身.結果, '送れない', `${i + 1} 回目`);
 });
 
+test('送っていないと分かった回は、全体の 1 日の数にも入れない（故障が直ったその日に、残りが無くなっている）', async () => {
+  const env = 環境({ TOUROKU_DAILY: '2' });
+  const 送る = (i, 返事) => 頼む(env, { 体: { ...頼み, メール: `b${i}@b.jp` }, 通信元: `6.6.6.${i}`, 返事 });
+  for (let i = 0; i < 5; i++) assert.equal((await 送る(i, { 結果: 'だめ', 訳: 'リンクを作れない' })).中身.結果, '送れない');
+  assert.equal(env.KAIZEN_DB.表.get('touroku|2026-12-27|全体'), 0);
+  assert.equal(env.KAIZEN_DB.表.get('touroku|2026-12-27|だめ'), 5);
+  assert.equal((await 送る(8, { 結果: '送った' })).中身.結果, '送った');
+  // 返事が来なかった回は、送れているかもしれないので数えたまま（窓口の Gmail の 100 通を守る）
+  assert.equal((await 送る(9, new Error('時間切れ'))).中身.結果, '送れない');
+  assert.equal(env.KAIZEN_DB.表.get('touroku|2026-12-27|全体'), 2);
+});
+
 test('見本の住所（検査で使う）には送らない', async () => {
   for (const メール of ['a@example.com', 'a@x.example.jp', 'a@emulator.invalid', 'a@b.test'])
     assert.equal((await 頼む(環境(), { 体: { ...頼み, メール } })).送った.length, 0, メール);

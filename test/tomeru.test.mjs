@@ -32,6 +32,41 @@ test('チャットを止める：Gemini へ送らずに 503。目印と終わり
   assert.equal((await 場.写真()).status, 200);
 });
 
+// JSON としては同じ意味でも、書き方を変えると写真の頼みに見え、チャットの止めと有料の 1 日の回数を抜けられた（2027-01-01）
+const 書き方を変えたチャット = {
+  '項目の名のあとに空白': '{"systemInstruction" : {"parts":[{"text":"弓道"}]},"contents":[{"role":"user","parts":[{"text":"x"}]}]}',
+  字を逃がす: '{"system\\u0049nstruction":{"parts":[{"text":"弓道"}]},"contents":[{"role":"user","parts":[{"text":"x"}]}]}',
+  下線の名: '{"system_instruction":{"parts":[{"text":"弓道"}]},"contents":[{"role":"user","parts":[{"text":"x"}]}]}',
+};
+for (const [名, 体] of Object.entries(書き方を変えたチャット)) {
+  const 聞く = (場, 種 = 'streamGenerateContent') =>
+    場.呼ぶ(`/v1beta/models/gemini-3.6-flash:${種}`, {
+      方法: 'POST',
+      頭: { 'Content-Type': 'application/json', 'X-Kyudo-Group': 'g1' },
+      体,
+    });
+  test(`チャットを止める：書き方を変えても（${名}）止まり、写真の止めには掛からない`, async () => {
+    const 場 = await 中継を立てる();
+    場.決める('止め', { チャット: { まで: null }, 写真: null });
+    assert.equal((await 聞く(場)).status, 503);
+    assert.equal((await 聞く(場, 'generateContent')).status, 503, '流し読みでない頼みも');
+    assert.equal(場.送った.length, 0);
+    const 写真だけ = await 中継を立てる();
+    写真だけ.決める('止め', { チャット: null, 写真: { まで: null } });
+    assert.equal((await 聞く(写真だけ)).status, 200);
+  });
+  test(`有料の 1 日の回数：書き方を変えても（${名}）数える`, async () => {
+    const 場 = await 中継を立てる({
+      vars: { ...同時に聞く形, ...写真も同時に聞く形 },
+      上流: ({ 鍵, 種 }) => (鍵 === 'paid1' ? 答え(種) : 断り(429, 'quota')),
+    });
+    場.決める('上限', { 有料: 1 });
+    assert.equal((await 聞く(場)).status, 200);
+    assert.notEqual((await 聞く(場)).status, 200, '2 回目は有料の鍵で答えない');
+    assert.equal(場.送った.filter((x) => x.鍵 === 'paid1').length, 1);
+  });
+}
+
 test('写真を止める：生成・判定・指示文の無い流し読みを断る。チャットは通る', async () => {
   const 場 = await 中継を立てる();
   場.決める('止め', { チャット: null, 写真: { まで: null } });

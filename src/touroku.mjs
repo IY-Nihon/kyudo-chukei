@@ -106,7 +106,7 @@ async function 使い捨てか(env, 企画, ドメイン, 送る) {
   }
 }
 
-/** Apps Script に、リンクを作って送ってもらう。送れたら true */
+/** Apps Script に、リンクを作って送ってもらう。返事が読めない・来ないときは、送れているかもしれないので '分からない' */
 async function 送ってもらう(env, 頼み, 送る) {
   try {
     const 返り = await 送る(env.TOUROKU_URL, {
@@ -117,11 +117,11 @@ async function 送ってもらう(env, 頼み, 送る) {
     });
     const { 結果, 訳 } = await 返り.json();
     if (結果 !== '送った') console.warn('登録のメールを送れませんでした', String(訳 || '').slice(0, 80));
-    return 結果 === '送った';
+    return 結果 === '送った' || 結果 === 'だめ' ? 結果 : '分からない';
   } catch (e) {
     // Apps Script の転びは HTML で返る（JSON として読めない）。宛先は残さない
     console.warn('登録のメールを送れませんでした', e && e.name);
-    return false;
+    return '分からない';
   }
 }
 
@@ -184,7 +184,10 @@ export async function 登録のメールを受ける(
     return 返す(503, '送れない');
   }
 
-  if (await 送ってもらう(env, { メール, 団体名, 種類, 元 }, 送る)) return 返す(200, '送った');
+  const 出た = await 送ってもらう(env, { メール, 団体名, 種類, 元 }, 送る);
+  if (出た === '送った') return 返す(200, '送った');
+  // 送っていないと分かったら、全体の数も戻す（故障が続いた日に残りを使い切り、直ったあとも送れなかった。2027-01-01）
+  if (出た === 'だめ') await 戻す(env, `touroku|${日}|全体`);
   await 足す(env, `touroku|${日}|だめ`, 日).catch(() => {});
   return 送れない();
 }

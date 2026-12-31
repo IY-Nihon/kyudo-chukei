@@ -438,7 +438,7 @@ export default {
     const 送り始め = Date.now();
     // AI チャット（流し読みで systemInstruction のあるもの）は、連鎖の先頭の新しい模型から試す。
     // 写真の読み取りは流し読みでも頼んだ模型（3.6）から（3.8・3.7 は写真で 100 秒を超えた）
-    const チャットか = 流し読みか && 体の字 !== null && 体の字.indexOf('"systemInstruction":') >= 0;
+    const チャットか = !判定か && 指示文があるか(体の字);
     const 何 = チャットか ? 'チャット' : '写真';
     // 運営者が止めている。上流へは送らず、呼んだ記録にも書かない（AI の失敗ではない）
     const 止め = 止めているか(設定, 何);
@@ -710,6 +710,24 @@ export function 道具の返事のroleを直す(文) {
     }
   }
   return 直した ? JSON.stringify(体) : null;
+}
+
+/**
+ * 体に指示文（systemInstruction）があるか。あれば AI チャットとして扱う（写真・予定表・名簿の読み取りは使わない）。
+ * 前は "systemInstruction": の字だけを流し読みで探していたので、空白を挟む・字を逃がす・下線の名（どれも上流では
+ * 同じに読まれる）・流し読みでない頼みにすると写真とみなし、チャットの止めと有料の 1 日の回数を抜けられた（2027-01-01）
+ * @param {string|null} 文 体の字（写真の base64 を抜いたもの）
+ */
+export function 指示文があるか(文) {
+  if (!文) return false;
+  if (/"system(I|_i)nstruction"\s*:/.test(文)) return true;
+  if (!/\\u[0-9a-fA-F]{4}/.test(文)) return false;
+  try {
+    const 体 = JSON.parse(文);
+    return !!体 && typeof 体 === 'object' && ('systemInstruction' in 体 || 'system_instruction' in 体);
+  } catch {
+    return false; // 逃がした字があるのに読み解けない体は、中継しない体か が先に断っている
+  }
 }
 
 /**
