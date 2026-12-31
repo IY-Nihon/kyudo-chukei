@@ -12,8 +12,7 @@
  *   auth_time は Google が署名した証の中の値なので、端末は書き換えられない。その端末で入り直すと時刻が変わり、印は効かなくなる
  *   置き場は端末（ログインの時刻）ごとに分ける：admin_sessions/{団体}_{uid}_{auth_time}（2026-12-11 本人「何台でも使えるように」）。
  *   前は {団体}_{uid} の 1 つだけで、同じ団体アカウントで 2 台が管理者モードに入ると、あとの端末が印を書き換え、先の端末は
- *   招待リンク・役を断られた。前の置き場の印は、ほかの端末（配る前に入った端末）のものかもしれないので、書くときに消さない。
- *   出るときは、ログインの時刻がこの端末と同じときだけ消す（決まりは移るあいだ前の置き場も通す。切れたら下の片付けで消える）。
+ *   招待リンク・役を断られた。
  *   切れた印は、書くときにその口座の分を片付ける（入り直すたびに置き場が増えるため）
  *
  * ■ App Check
@@ -46,6 +45,7 @@
  *   使うときは決まり（firestore.rules の memberAdmin）がもう一度、部品と印を見る。
  */
 
+import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証 } from './kojin.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
@@ -210,7 +210,7 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
   if (!IDの形.test(団体) || !['様子', '作る', '入る', '変える', '出る'].includes(操作))
     return { 状態: 400, 中身: { error: '団体か操作の形が違います' } };
   const 今 = 道具.今 || Date.now();
-  const 送る = 道具.送る || fetch;
+  const 送る = 道具.送る || 時間つきfetch;
   const 置き場 = 道具.置き場 || (env.KAIZEN_DB ? D1の置き場(env.KAIZEN_DB) : null);
   if (!置き場) return { 状態: 503, 中身: { error: 'いまは確かめられません' } };
   const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
@@ -262,10 +262,8 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
 
   let SAの証;
   const ログインの時刻 = Number.isFinite(本人.auth_time) ? Math.floor(本人.auth_time) : 0;
-  /** 前の置き場（口座ごとに 1 つ。12/11 まで） */
-  const 前の印の道 = `${根}/admin_sessions/${団体}_${encodeURIComponent(本人.sub)}`;
   /** この端末の印の置き場（決まりの hasAdminSession が同じ名前を組み立てる） */
-  const 印の道 = `${前の印の道}_${ログインの時刻}`;
+  const 印の道 = `${根}/admin_sessions/${団体}_${encodeURIComponent(本人.sub)}_${ログインの時刻}`;
   const 消す = async (道) => {
     const r = await 送る(道, { method: 'DELETE', headers: { Authorization: 'Bearer ' + SAの証 } });
     if (!(r.ok || r.status === 404)) throw new Error('消せない ' + r.status);
@@ -314,19 +312,16 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
       }),
     });
     if (!書いた.ok) throw new Error('書けない ' + 書いた.status);
-    await 切れた印を片付ける();
+    // 片付けは答えのあとで（多いと 50 件を 1 つずつ消すので、管理者モードに入るのを待たせていた。2027-01-01）
+    const 片付け = 切れた印を片付ける();
+    if (道具.待たずに) 道具.待たずに(片付け);
+    else await 片付け;
     return 期限;
   };
   /** この端末の印を消す（ほかの端末の印は残す） */
   const 印を消す = async () => {
     SAの証 = SAの証 || (await サービスの証(鍵束, 本人.aud, { 送る, 今 }));
     await 消す(印の道);
-    // 前の置き場の印（配る前にこの端末で入ったもの）も消す。ほかの端末のものは残す
-    const 前 = await 送る(前の印の道, { headers: { Authorization: 'Bearer ' + SAの証 } });
-    if (前.ok) {
-      const 欄 = (await 前.json()).fields || {};
-      if (欄.authTime && 欄.authTime.integerValue === String(ログインの時刻)) await 消す(前の印の道);
-    }
   };
 
   try {

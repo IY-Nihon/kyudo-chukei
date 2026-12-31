@@ -6,6 +6,8 @@
  * 「Incorrect type for map entry」と止まって起動しなかった（12/11 に分けた。本番の Cloudflare は前から動いていた）。
  * 検査は src/hontai.mjs から名前付きで読む。
  */
-export { default } from './hontai.mjs';
+import 本体, { 落ちても返す } from './hontai.mjs';
+
+export default { ...本体, fetch: 落ちても返す(本体.fetch) };
 // 判定の順番待ち（Durable Object。wrangler.toml の durable_objects。12/19）。クラスは入口から名前付きで出す決まり
 export { Junban } from './junban.mjs';

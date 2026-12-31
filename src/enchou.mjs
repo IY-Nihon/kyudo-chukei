@@ -24,6 +24,7 @@
  *   ・期限：配った枝の期限がまだ切れていない。新しい期限は今から 持ち（12 時間・24 時間・7 日のどれか）で、今の期限より後
  *   新しい期限は、配った枝と閲覧の枝の期限（live_limits）と、盤面・閲覧用の写し・団体の枝の道しるべの 期限 に書く
  */
+import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証, RTDBの範囲 } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
 
@@ -85,7 +86,7 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
   }
   if (!頼み) return { 状態: 400, 中身: { error: '形が違います' } };
   const { 団体, 名前, 持ち } = 頼み;
-  const 送る = 道具.送る || fetch;
+  const 送る = 道具.送る || 時間つきfetch;
   const 今 = 道具.今 || Date.now();
   const 文書の根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
   const RTDBの根 = (道具.RTDBの根 || `https://${本人.aud}-default-rtdb.firebaseio.com`).replace(/\/+$/, '');

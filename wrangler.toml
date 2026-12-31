@@ -12,6 +12,13 @@ main = "src/index.mjs"
 compatibility_date = "2026-09-01"
 workers_dev = true
 
+# 自分で書いた行（console.log・warn・error）を Cloudflare に 7 日残す（2027-01-01。Workers Logs。無料の枠の中だけで、
+# 越えた日は残らないだけ・料金は掛からない）。前は wrangler tail を開いているあいだしか見えなかった。
+# 呼び出しごとの自動の記録は切る（通信元の住所や見出しが残るため）
+[observability.logs]
+enabled = true
+invocation_logs = false
+
 [vars]
 # 証を受け付ける Firebase の企画。検証環境は検証用の中継（[env.stg]）が受ける（2026-11-28 の配信で外した）
 FIREBASE_PROJECT_IDS = "kyudoscoremanager"
@@ -262,3 +269,7 @@ crons = ["17 18 * * *"]
 
 [env.stg.placement]
 region = "gcp:asia-northeast1"
+
+[env.stg.observability.logs]
+enabled = true
+invocation_logs = false

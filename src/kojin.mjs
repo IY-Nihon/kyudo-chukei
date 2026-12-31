@@ -30,6 +30,7 @@
  *   1 回の確かめで Firestore を 3 回読み 1 回書く（帳面・逆引き表・名簿・証）
  */
 
+import { 時間つきfetch } from './matsu.mjs';
 import { 印を強いるか } from './kagi.mjs';
 import { 在籍の状態 } from './zaiseki.mjs';
 import { 設定を読む, 団体を止めているか, 部員を止めているか } from './unei.mjs';
@@ -102,7 +103,7 @@ export const RTDBの範囲 =
 export async function サービスの証(
   鍵,
   企画,
-  { 送る = fetch, 今 = Date.now(), 範囲 = 'https://www.googleapis.com/auth/datastore' } = {}
+  { 送る = 時間つきfetch, 今 = Date.now(), 範囲 = 'https://www.googleapis.com/auth/datastore' } = {}
 ) {
   const 控えの鍵 = 範囲 === 'https://www.googleapis.com/auth/datastore' ? 企画 : `${企画}|${範囲}`;
   const 控え = 証の控え.get(控えの鍵);
@@ -221,7 +222,7 @@ export async function 部員を確かめる(request, env, 本人, 道具) {
     return { 状態: 401, 中身: { error: 'この端末の確かめに失敗しました', 印: 'appcheck' } };
   }
 
-  const 送る = 道具.送る || fetch;
+  const 送る = 道具.送る || 時間つきfetch;
   let 証;
   try {
     証 = await サービスの証(鍵束, 本人.aud, { 送る, 今 });

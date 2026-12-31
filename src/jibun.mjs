@@ -40,6 +40,7 @@
  *  （ふつうの記録ならすぐ 25 件ずつ、矢所つきの大きい記録なら少しずつ）。絞るときは要る欄だけ作る
  */
 
+import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証 } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
 
@@ -315,7 +316,7 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
   if (体 && 体.続き && !続き) return { 状態: 400, 中身: { error: '続きの形が違います' } };
   const 件 = Math.min(ページ, Math.max(1, Math.floor(Number(体 && 体.件) || 初めの件)));
 
-  const 送る = 道具.送る || fetch;
+  const 送る = 道具.送る || 時間つきfetch;
   const 今 = 道具.今 || Date.now();
   let 証;
   try {

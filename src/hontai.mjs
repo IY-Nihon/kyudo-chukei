@@ -48,6 +48,7 @@
  *   （1.5・3 秒の 2 回では足りず、配信した日にまた 503 が使う人まで届いた。2026-09-20）
  */
 
+import { 時間つきfetch } from './matsu.mjs';
 import { 同時に送る, 分の上限か, 断られた鍵を書く } from './douji.mjs';
 import { 保存を受ける, 古い保存を消す, 文の上限 } from './hozon.mjs';
 import { 部員を確かめる } from './kojin.mjs';
@@ -89,8 +90,11 @@ const 別の道たち = {
     印: '管理:',
     数え: 'RATE_KOJIN',
     呼びすぎ: '呼びすぎです。1 分ほど待ってからお試しください',
-    する: (request, env, 本人, 証) =>
-      管理者を確かめる(request, env, 本人, 証, { 印: request.headers.get('X-Firebase-AppCheck') || '' }),
+    する: (request, env, 本人, 証, 待たずに) =>
+      管理者を確かめる(request, env, 本人, 証, {
+        印: request.headers.get('X-Firebase-AppCheck') || '',
+        待たずに,
+      }),
   },
   // 部員（自分）の記録（2026-11-19 本人）。記録を直接読めない役の個人ログインに、その人の行だけを渡す。
   // 全部を取るときは続けて呼ぶので、枠は 1 分 120 回
@@ -287,7 +291,7 @@ export default {
       if (!(await 回数に収まるか({ sub: 別の道.印 + 本人.sub }, env[別の道.数え])))
         return 答える({ error: 別の道.呼びすぎ }, 429, 許す出どころ);
       if (await 印で止めるか()) return 印で断る();
-      const 結果 = await 別の道.する(request, env, 本人, 証);
+      const 結果 = await 別の道.する(request, env, 本人, 証, 待たずに);
       return 答える(結果.中身, 結果.状態, 許す出どころ);
     }
 
@@ -423,17 +427,6 @@ export default {
     // アプリが使わない道具（Google 検索など）と cachedContent は送らない（S3）
     const 断る訳 = 判定か ? 判定の体を確かめる(体の字) : 中継しない体か(体の字);
     if (断る訳) return 答える({ error: 断る訳 }, 400, 許す出どころ);
-    // 道具（function calling）の返事の role。@google/generative-ai 0.24 は functionResponse を
-    // role:"function" で送るが、いまの Gemini API（3.6-flash）は 'function' を受けず
-    // 「Role 'function' is not supported」の 400 を返す（2026-09-14、AI チャットで実際に）。
-    // 正しくは role:"user"。アプリは 2026-09-14 から自分で role:"user" を積むので、いまは
-    // 古い束（更新前の PWA）のためだけに残している。文字列の置換ではなく JSON として読み、
-    // contents[].role だけを直す（文字列の中に同じ字があっても触らない）
-    // 写真を抜いた骨からは作り直さない（写真が消える。写真の体に道具の返事は付かない）
-    if (体の字 !== null && !骨.抜いた) {
-      const 直した = 道具の返事のroleを直す(体の字);
-      if (直した !== null) 体 = new TextEncoder().encode(直した);
-    }
     // 上流へ。模型の切り替え・鍵の回し持ち・混んだときの待ちは 上流へ送る（検査できるよう外に出してある）
     const 送り始め = Date.now();
     // AI チャット（流し読みで systemInstruction のあるもの）は、連鎖の先頭の新しい模型から試す。
@@ -674,10 +667,10 @@ export default {
       );
       return;
     }
-    ctx.waitUntil(古い呼んだ記録を消す(env).catch(() => {}));
-    ctx.waitUntil(古い控えを消す(env).catch(() => {}));
-    ctx.waitUntil(古い一日の数を消す(env).catch(() => {}));
-    ctx.waitUntil(古い回数を消す(env).catch(() => {}));
+    ctx.waitUntil(古い呼んだ記録を消す(env).catch((e) => console.error('古い呼んだ記録を消せませんでした', e)));
+    ctx.waitUntil(古い控えを消す(env).catch((e) => console.error('古い通してよいかの控えを消せませんでした', e)));
+    ctx.waitUntil(古い一日の数を消す(env).catch((e) => console.error('古い1 日の数を消せませんでした', e)));
+    ctx.waitUntil(古い回数を消す(env).catch((e) => console.error('古い画面ごとの回数を消せませんでした', e)));
     ctx.waitUntil(
       古い保存を消す(env).then(
         (数) => console.log(`古い保存を ${数} 件消しました`),
@@ -686,31 +679,6 @@ export default {
     );
   },
 };
-
-/**
- * 体（JSON）の contents[].role が "function" なら "user" に直した文を返す。
- * 直すところが無い・JSON として読めない・形が違うときは null（体はそのまま送る）。
- * @param {string} 文
- * @returns {string|null}
- */
-export function 道具の返事のroleを直す(文) {
-  if (!文.includes('"function"')) return null;
-  let 体;
-  try {
-    体 = JSON.parse(文);
-  } catch {
-    return null;
-  }
-  if (!体 || !Array.isArray(体.contents)) return null;
-  let 直した = false;
-  for (const 発言 of 体.contents) {
-    if (発言 && 発言.role === 'function') {
-      発言.role = 'user';
-      直した = true;
-    }
-  }
-  return 直した ? JSON.stringify(体) : null;
-}
 
 /**
  * 体に指示文（systemInstruction）があるか。あれば AI チャットとして扱う（写真・予定表・名簿の読み取りは使わない）。
@@ -898,6 +866,24 @@ function 答える(中身, 状態, 出どころ, 見出し = {}) {
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORSの頭(出どころ), ...見出し },
   });
 }
+
+/**
+ * 受ける道の中で思いがけない誤りが出ても、アプリが読める形の 500 を返す（2027-01-01）。前は Cloudflare の誤りの頁（1101）が
+ * CORS の頭なしで返り、アプリには通信の誤り（電波）に見えていた。訳は返事に載せず、記録（wrangler tail・Workers Logs）に残す
+ * @param {(request: Request, env: any, ctx: any) => Promise<Response>} 受ける
+ */
+export const 落ちても返す = (受ける) => async (request, env, ctx) => {
+  try {
+    return await 受ける(request, env, ctx);
+  } catch (誤り) {
+    console.error('中継で思いがけない誤り', new URL(request.url).pathname, 誤り);
+    return 答える(
+      { error: '中継で不具合が起きました。少し待ってからもう一度お試しください' },
+      500,
+      出どころを選ぶ(request.headers.get('Origin') || '', (env && env.ALLOWED_ORIGINS) || '')
+    );
+  }
+};
 
 /**
  * 受けた道を、上流の道に直す。許した形だけ通す。
@@ -1921,7 +1907,7 @@ export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
 function 本人として読む(本人, 証, 印) {
   const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
   return (道, 中身) =>
-    fetch(根 + 道, {
+    時間つきfetch(根 + 道, {
       method: 中身 ? 'POST' : 'GET',
       // 端末の App Check の印をそのまま添える。Firestore で App Check を強いると、印の無い読みは断られ、
       // 全員が「通さない」になる（2026-11-13。強いる前に気づいた）

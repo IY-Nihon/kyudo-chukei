@@ -1,0 +1,30 @@
+# 検査の関門（2027-01-01）：push と pull request のたびに、手元と同じ検査（node --test）を流す。
+# 配る（wrangler deploy）のは手元から。ここでは本番にも検証環境にも触らない
+name: 検査
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# 倉庫は読むだけ
+permissions:
+  contents: read
+
+# 同じ枝に続けて押し込んだら、前の回は止める
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 部品は版の札ではなく印で固定する（札は後から付け替えられる）
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: node --test test/*.test.mjs

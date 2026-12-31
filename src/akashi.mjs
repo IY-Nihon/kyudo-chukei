@@ -22,6 +22,7 @@
  *   その団体のアカウント（確認の済んだメール）か、その団体に在籍している部員（/enchou と同じ）。逆引き表を替えられるのは
  *   決まりで持ち主と管理者モードの運営などに絞ってあるので、ここは広めでよい（消すのは合わない証だけ）
  */
+import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証 } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
 
@@ -79,7 +80,7 @@ export async function 古い証を消す(request, env, 本人, 道具 = {}) {
   }
   if (!頼み) return { 状態: 400, 中身: { error: '形が違います' } };
   const { 団体, memberId } = 頼み;
-  const 送る = 道具.送る || fetch;
+  const 送る = 道具.送る || 時間つきfetch;
   const 今 = 道具.今 || Date.now();
   const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
   const 届かない = { 状態: 503, 中身: { error: 'いまは片付けられません。少し待ってからお試しください' } };

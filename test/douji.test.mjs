@@ -289,8 +289,8 @@ test('有料と同じ模型の無料の鍵が全部枠切れなら、30 秒で�
   // 間に合えば有料を使わない。もう片方も枠切れなら、待たずに有料
   assert.ok(!(await 流す(台(50, 10), 写真)).送った.some((x) => x.includes('paid')));
   const 早 = Date.now();
-  assert.equal((await 流す(async (m, k) => (k === 'paid' ? new Response('有料') : 誤り(429)), 写真)).有料, true);
-  assert.ok(Date.now() - 早 < 120, 'どちらも枠切れなら待たない');
+  assert.equal((await 流す(async (m, k) => (k === 'paid' ? new Response('有料') : 誤り(429)), { ...写真, 枠切れなら有料までの間: 2500 })).有料, true);
+  assert.ok(Date.now() - 早 < 1500, 'どちらも枠切れなら待たない');
   assert.equal(await (await 流す(台(10, 1500), 写真)).返事.text(), '無料');
   // 混み（503）だけなら、まだ枠があるので有料は待つ
   const 混 = await 流す(async (m, k, s) => (m === 'p' ? 後で(5, s, () => 誤り(503)) : 後で(60, s, () => new Response('無料'))), 写真);
