@@ -10,7 +10,7 @@ Cloudflare Workers で動く小さな中継。アプリ（Expo Web）に Gemini 
   判定は順番待ち（`src/junban-keisan.mjs`・Durable Object `Junban`）：鍵ごとに直近 1 分に使ったトークンを数え（上限は `DECISION_TPM`、既定 50,000＝無料枠）、空きのある鍵を押さえて送る。どの鍵も埋まっていれば `{"待ち": ミリ秒}` の 429 を返し、アプリは 1 枚で合計 90 秒まで待って送り直す（2026-12-19）。
   検証用（`--env stg`）だけ、試すための模型（gemini-4-helium・gemini-helium・3.5 lite・argon・carbon・neon）も通す。argon は Google に無く（404）、carbon・neon は無料枠では使えない（2026-12-19）。
   ほかに `/hozon`（改善のための保存）・`/kojin`（部員のログイン）・`/kanri`（管理者の合言葉）・`/jibun`（部員（自分）の記録）・
-  `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/health`・`/shirase`（運営からの印）・`/kaisu`（画面ごとの回数）。
+  `/enchou`（ライブのリンクの期限）・`/akashi`（前の個人ID の所属の証を消す）・`/touroku`（団体の登録のメール）・`/health`・`/shirase`（運営からの印）・`/kaisu`（画面ごとの回数）。
   道ごとの説明は `src/hontai.mjs` の頭（`src/index.mjs` は入口だけ）
 - 守り: 出どころ（CORS）・証の署名と企画（本番／検証）・通してよい人か（団体の持ち主か所属の証のある部員）・模型の許可一覧・
   人ごとに 40 回/分・全員で 300 回/分・1 日に人ごと 300 回・団体ごと 1,000 回（`DAILY_PERSON`・`DAILY_GROUP`。`src/ichinichi.mjs`）・
@@ -107,7 +107,7 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "DELETE FROM unei_settei
 ### 配る順（一度だけ。逆にすると部員が入れない）
 
 1. Google Cloud のコンソールで、本番（kyudoscoremanager）と検証（kyudoscoremanager-stg）のそれぞれに
-   サービスアカウントを作り、役割「Cloud Datastore ユーザー」を付けて、鍵（JSON）を作る。鍵は Firestore を読み書きできるので、
+   サービスアカウントを作り、役割「Cloud Datastore ユーザー」と「Firebase Realtime Database 管理者」（`/enchou` がライブの期限を書く）を付けて、鍵（JSON）を作る。鍵は Firestore を読み書きできるので、
    ほかに置かない（倉庫にも入れない）
 2. 2 つの鍵を 1 つの JSON にまとめて置く:
    ```bash
@@ -147,11 +147,14 @@ npx wrangler deploy                      # 配る
 npx wrangler secret put GEMINI_API_KEY   # 鍵を置く／替える（一度だけ。束には入れない）
 npx wrangler secret put GEMINI_API_KEYS  # 追加の鍵（, 区切り）。ファイルから流すなら  … | npx wrangler secret put GEMINI_API_KEYS
 node scripts/kagi-tameshi.mjs            # 鍵を 1 本ずつ確かめ、使える鍵だけを GEMINI_API_KEYS に入れる（--miru は確かめるだけ。配っていない新しい版があると登録できない）
-npx wrangler tail                        # 動いている様子を見る
+npx wrangler tail                        # 動いている様子を見る（過ぎた分は、Cloudflare の画面の Worker →「Logs」に 7 日残る。2027-01-01 から）
 node --test test/*.mjs                   # 手元の検査（模型の切り替え・送り直す訳・通してよいか・各道。src の関数を直に呼ぶ）
 ```
 
+push すると GitHub が同じ検査を流す（`.github/workflows/test.yml`）。配るのは手元から。
+
 鍵を替えるときは Google AI Studio で新しい鍵を作り、`secret put` で置き換えてから古い鍵を消す。
+`secret put` は「配っていない新しい版」があると断られる。先に `npx wrangler deploy` するか、`npx wrangler rollback` のあとなら配り直す。
 設定（許す出どころ・模型・企画）は `wrangler.toml` の `[vars]`。
 
 ## 検証用の中継（2026-11-26）
@@ -215,7 +218,7 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT kind, used, coun
 
 `chukei_calls` は migrations の 0002（表）と 0003（`slow` の列）・0004（`appcheck`・`pre_ms` の列）で作る。ほかの表は
 0004（`toosu`・`kojin_tries`）・0005（`ichinichi`。1 日の数）・0006（`kanri`。管理者の合言葉のまちがい）・0007（`mokei_osoi`。打ち切った模型）・
-0008（`toosu` の `grp` の列）。列を足す変更は、アプリの中継より先に
+0008（`toosu` の `grp` の列）・0009（`kagi_kotowari`。断られた鍵）・0010（`unei_settei` ほか。運営者が決める設定と画面ごとの回数）。列を足す変更は、アプリの中継より先に
 `npx wrangler d1 migrations apply kyudo-kaizen --remote` を当ててから `npx wrangler deploy` する。
 
 名前の入った中身なので、倉庫や他の AI には入れない。消してほしいと言われたら `uid` か `group_id` で探して消す。
@@ -224,6 +227,21 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT kind, used, coun
 前は `src/index.mjs` が数の値（`チャットの考える量` など）を export していて、手元の workerd がそれを入口と見て
 「Incorrect type for map entry」で止まった。2026-12-11 に中身を `src/hontai.mjs` へ移し、`src/index.mjs` は既定の入口だけを
 出す形にして起動するようになった（`/health` が答え、各道は証が無ければ 401）。検査は `src/hontai.mjs` から読む。
+
+## 困ったとき
+
+```bash
+npx wrangler deployments list                       # 配った版の一覧
+npx wrangler rollback <版の番号>                       # 前の版へ戻す（D1 の中身と秘密の値は戻らない）
+npx wrangler d1 time-travel info kyudo-kaizen --timestamp <時刻>     # その時刻の印を見る（読むだけ）
+npx wrangler d1 time-travel restore kyudo-kaizen --timestamp <時刻>  # D1 をまるごとその時刻へ戻す（無料の枠は 7 日前まで）。あとの書き込みは消える
+npx wrangler d1 export kyudo-kaizen --remote --output=<倉庫の外>.sql  # 控えを取る（名前の入った中身。倉庫に入れない）
+```
+
+- D1 には、ここにしか無い物がある（管理者の合言葉の印 `kanri`・運営者が決める設定 `unei_settei`）。毎日のバックアップには入らないので、
+  表を変える前（`d1 migrations apply`）に上の `export` で控えを取る
+- 合言葉の表を失ったら、団体は管理者の合言葉を決め直す
+- AI だけを急いで止めるのは、配り直さずに「運営者が決める設定」の `止め` でできる
 
 ## ライセンス
 
