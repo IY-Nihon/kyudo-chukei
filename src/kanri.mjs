@@ -46,7 +46,7 @@
  */
 
 import { 時間つきfetch } from './matsu.mjs';
-import { サービスアカウントを選ぶ, サービスの証 } from './kojin.mjs';
+import { サービスアカウントを選ぶ, サービスの証, まとめて消す } from './kojin.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
 /** 合言葉の長さ（字） */
@@ -286,12 +286,18 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
         }),
       });
       if (!r.ok) return;
-      for (const 行 of await r.json()) {
-        const 文書 = 行 && 行.document;
-        const 期限 =
-          文書 && 文書.fields && 文書.fields.expiresAt && Date.parse(文書.fields.expiresAt.timestampValue);
-        if (文書 && !(期限 > 今)) await 消す(`https://firestore.googleapis.com/v1/${文書.name}`);
-      }
+      const 切れた = (await r.json())
+        .map((行) => 行 && 行.document)
+        .filter((文書) => {
+          const 期限 = 文書 && 文書.fields && 文書.fields.expiresAt;
+          return 文書 && !(期限 && Date.parse(期限.timestampValue) > 今);
+        });
+      await まとめて消す(
+        送る,
+        本人.aud,
+        { Authorization: 'Bearer ' + SAの証, 'Content-Type': 'application/json' },
+        切れた.map((文書) => 文書.name)
+      );
     } catch {
       // 片付けは次に書くときにまた試す
     }

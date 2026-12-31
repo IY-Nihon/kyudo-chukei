@@ -54,6 +54,10 @@ function 偽の雲(文書) {
       消した.push(decodeURIComponent(本体.replace(/^\//, '')));
       return new Response('{}', { status: 200 });
     }
+    if (本体.endsWith(':commit')) {
+      for (const 一つ of JSON.parse(頼み.body).writes) 消した.push(一つ.delete.split('/documents/')[1]);
+      return new Response('{}', { status: 200 });
+    }
     if (本体.endsWith(':runQuery')) {
       const 親 = 本体.replace(/:runQuery$/, '').replace(/^\//, '');
       const 問い = JSON.parse(頼み.body).structuredQuery;

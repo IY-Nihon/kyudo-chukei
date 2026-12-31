@@ -93,6 +93,10 @@ function 偽の雲() {
       印.set(道, JSON.parse(頼み.body).fields);
       return new Response('{}', { status: 200 });
     }
+    if (url.endsWith(':commit')) {
+      for (const 一つ of JSON.parse(頼み.body).writes) 印.delete('/' + 一つ.delete.split('/documents/')[1]);
+      return 返す({});
+    }
     if (頼み.method === 'DELETE') {
       印.delete(道);
       return new Response('{}', { status: 200 });

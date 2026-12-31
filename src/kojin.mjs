@@ -351,3 +351,17 @@ export async function 部員を確かめる(request, env, 本人, 道具) {
     return { 状態: 503, 中身: { error: 'いまは確かめられません。少し待ってからお試しください' } };
   }
 }
+
+/**
+ * Firestore の文書をまとめて消す（1 回の :commit。無い文書を消しても誤りにならない）。1 件ずつ消すと、多いときに
+ * 1 回の呼び出しで外へ出られる数（無料の枠は 50 回）を越えて途中で止まる（2027-01-01）
+ * @param {string[]} 名たち 文書の名（projects/…/documents/…）
+ */
+export async function まとめて消す(送る, 企画, 頭, 名たち) {
+  if (!名たち.length) return;
+  const r = await 送る(
+    `https://firestore.googleapis.com/v1/projects/${企画}/databases/(default)/documents:commit`,
+    { method: 'POST', headers: 頭, body: JSON.stringify({ writes: 名たち.map((名) => ({ delete: 名 })) }) }
+  );
+  if (!r.ok) throw new Error('消せない ' + r.status);
+}

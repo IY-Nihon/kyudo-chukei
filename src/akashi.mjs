@@ -23,7 +23,7 @@
  *   決まりで持ち主と管理者モードの運営などに絞ってあるので、ここは広めでよい（消すのは合わない証だけ）
  */
 import { 時間つきfetch } from './matsu.mjs';
-import { サービスアカウントを選ぶ, サービスの証 } from './kojin.mjs';
+import { サービスアカウントを選ぶ, サービスの証, まとめて消す } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
@@ -148,10 +148,12 @@ export async function 古い証を消す(request, env, 本人, 道具 = {}) {
     ]);
     const 鍵たち = 生きている鍵たち(行たち, memberId);
     const 消すもの = 証たち.filter((文書) => 古い証か(文書.fields, 鍵たち));
-    for (const 文書 of 消すもの) {
-      const r = await 送る(`https://firestore.googleapis.com/v1/${文書.name}`, { method: 'DELETE', headers: 頭 });
-      if (!r.ok && r.status !== 404) throw new Error('消せない ' + r.status);
-    }
+    await まとめて消す(
+      送る,
+      本人.aud,
+      頭,
+      消すもの.map((文書) => 文書.name)
+    );
     return { 状態: 200, 中身: { 結果: '片付けた', 消した: 消すもの.length } };
   } catch (e) {
     console.warn('前の証の片付け：届きませんでした', e && e.message);
