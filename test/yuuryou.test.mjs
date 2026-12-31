@@ -5,7 +5,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 上流へ送る, 枠切れを忘れる, 段で考える体, 体の骨, 先頭の模型を置く } from '../src/hontai.mjs';
 
 const 道 = (模型) => `/v1beta/models/${模型}:generateContent`;

@@ -6,7 +6,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 在籍の状態, 在籍しているか } from '../src/zaiseki.mjs';
 
 const 字 = (v) => ({ stringValue: v });

@@ -5,7 +5,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import {
   候補の模型たち,
   チャットの考えを絞る,

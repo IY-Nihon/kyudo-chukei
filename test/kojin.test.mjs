@@ -5,7 +5,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import {
   部員を確かめる,
   入れてよいか,

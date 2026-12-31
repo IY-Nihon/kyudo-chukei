@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 預かる, 預かりを出す, 写真を抜き出す, 預かりを差す } from '../src/hontai.mjs';
 
 const 字 = (t) => new TextEncoder().encode(t);

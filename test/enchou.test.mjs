@@ -5,7 +5,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 期限を延ばす, 頼みを読む, 延ばせる持ち, 配った団体の印 } from '../src/enchou.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
 

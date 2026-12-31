@@ -1,6 +1,6 @@
 // 判定の順番待ち（src/junban-keisan.mjs。2026-12-19 本人「順番待ちでルーティング」）
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 帳面を作る, 押さえる, 直す, 埋まった, 見込みを出す, 窓の長さ } from '../src/junban-keisan.mjs';
 
 test('空きのある鍵を始めの鍵から順に押さえ、埋まれば次の鍵へ', () => {

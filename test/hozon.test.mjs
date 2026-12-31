@@ -7,7 +7,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 保存を受ける, 古い保存を消す, 保存の日数, 写真の上限 } from '../src/hozon.mjs';
 
 function 偽の置き場() {

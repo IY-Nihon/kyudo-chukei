@@ -1,7 +1,7 @@
 /** AI チャットで 2 つの模型に同時に聞く（src/douji.mjs。2026-12-24）。 node --test test/ */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 同時に送る, 断られた鍵を書く } from '../src/douji.mjs';
 import { 送り直す訳, 締め切りの返事, 決めた模型たち, 上流へ送る, 枠切れを忘れる } from '../src/hontai.mjs';
 

@@ -8,7 +8,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 中継しない体か, 体の骨 } from '../src/hontai.mjs';
 
 const 字 = (体) => JSON.stringify(体);

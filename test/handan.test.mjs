@@ -5,7 +5,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 判定の体を確かめる, 判定の候補, 判定の模型, 判定の予備, 判定の道, 判定の上限, 上流へ送る } from '../src/hontai.mjs';
 
 const 体 = (o = {}) =>

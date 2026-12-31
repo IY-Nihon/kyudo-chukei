@@ -6,7 +6,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 通してよい人か, 通してよい人かと団体, 通す控えを忘れる, 届かないときの延長 } from '../src/hontai.mjs';
 
 const 返事 = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });

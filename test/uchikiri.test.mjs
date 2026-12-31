@@ -7,7 +7,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 上流へ送る } from '../src/hontai.mjs';
 
 const 生成 = (m) => `/v1beta/models/${m}:generateContent`;

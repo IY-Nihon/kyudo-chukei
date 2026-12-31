@@ -5,7 +5,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 古い証を消す, 頼みを読む, 生きている鍵たち, 古い証か } from '../src/akashi.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
 

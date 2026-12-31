@@ -9,7 +9,7 @@
  */
 import './helpers/quietStdout.cjs';
 import test, { beforeEach } from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import { 候補の模型たち, 上流へ送る, 枠切れを忘れる } from '../src/hontai.mjs';
 
 beforeEach(() => 枠切れを忘れる());
