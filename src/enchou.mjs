@@ -99,7 +99,8 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
       サービスの証(鍵束, 本人.aud, { 送る, 今 }),
       サービスの証(鍵束, 本人.aud, { 送る, 今, 範囲: RTDBの範囲 }),
     ]);
-  } catch {
+  } catch (e) {
+    console.warn('ライブの延長：届きませんでした', e && e.message);
     return 届かない;
   }
   const 文書を読む = async (道) => {
@@ -236,7 +237,8 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
     if (!r.ok) throw new Error('書けない ' + r.status);
     if (await 終わっていたら戻す()) return { 状態: 404, 中身: { error: 'このライブは配られていません' } };
     return { 状態: 200, 中身: { 結果: '延ばした', 期限: 新しい期限 } };
-  } catch {
+  } catch (e) {
+    console.warn('ライブの延長：届きませんでした', e && e.message);
     return 届かない;
   }
 }

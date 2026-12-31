@@ -252,7 +252,8 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
       if (操作 === '作る' || 操作 === '変える')
         return { 状態: 403, 中身: { error: '合言葉を作る・変えるのは団体のアカウントだけです' } };
     }
-  } catch {
+  } catch (e) {
+    console.warn('管理者の合言葉：届きませんでした', e && e.message);
     return { 状態: 503, 中身: { error: 'いまは確かめられません。少し待ってからお試しください' } };
   }
 
@@ -414,7 +415,8 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
     await 置き場.書く(まちがいの鍵, { 数: 0, 止める: 0 }, 今);
     const 期限 = await 印を書く();
     return { 状態: 200, 中身: { 結果: '変えた', 期限 } };
-  } catch {
+  } catch (e) {
+    console.warn('管理者の合言葉：届きませんでした', e && e.message);
     return { 状態: 503, 中身: { error: 'いまは確かめられません。少し待ってからお試しください' } };
   }
 }

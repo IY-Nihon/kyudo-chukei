@@ -321,7 +321,8 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
   let 証;
   try {
     証 = await サービスの証(鍵束, 本人.aud, { 送る, 今 });
-  } catch {
+  } catch (e) {
+    console.warn('自分の記録：届きませんでした', e && e.message);
     return { 状態: 503, 中身: { error: 'いまは記録を取れません。少し待ってからお試しください' } };
   }
   const 根 = `https://firestore.googleapis.com/v1/${文書の根}`;
@@ -506,7 +507,8 @@ export async function 自分の記録を返す(request, env, 本人, 道具 = {}
         次の件: Math.min(ページ, Math.max(1, Math.floor((件 * 目安の大きさ) / Math.max(1, 答えの大きさ)))),
       },
     };
-  } catch {
+  } catch (e) {
+    console.warn('自分の記録：届きませんでした', e && e.message);
     return { 状態: 503, 中身: { error: 'いまは記録を取れません。少し待ってからお試しください' } };
   }
 }

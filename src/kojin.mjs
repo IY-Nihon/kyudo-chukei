@@ -226,7 +226,8 @@ export async function 部員を確かめる(request, env, 本人, 道具) {
   let 証;
   try {
     証 = await サービスの証(鍵束, 本人.aud, { 送る, 今 });
-  } catch {
+  } catch (e) {
+    console.warn('部員のログイン：届きませんでした', e && e.message);
     残す('届かない');
     return { 状態: 503, 中身: { error: 'いまは確かめられません。少し待ってからお試しください' } };
   }
@@ -344,7 +345,8 @@ export async function 部員を確かめる(request, env, 本人, 道具) {
     if (!書いた.ok) throw new Error('書けない ' + 書いた.status);
     残す('入れた');
     return { 状態: 200, 中身: { 結果: '入れた', memberId, 名前: 字(部員.fields && 部員.fields.name) } };
-  } catch {
+  } catch (e) {
+    console.warn('部員のログイン：届きませんでした', e && e.message);
     残す('届かない');
     return { 状態: 503, 中身: { error: 'いまは確かめられません。少し待ってからお試しください' } };
   }

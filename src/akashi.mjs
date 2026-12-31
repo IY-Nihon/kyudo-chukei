@@ -88,7 +88,8 @@ export async function 古い証を消す(request, env, 本人, 道具 = {}) {
   let 証;
   try {
     証 = await サービスの証(鍵束, 本人.aud, { 送る, 今 });
-  } catch {
+  } catch (e) {
+    console.warn('前の証の片付け：届きませんでした', e && e.message);
     return 届かない;
   }
   const 頭 = { Authorization: 'Bearer ' + 証, 'Content-Type': 'application/json' };
@@ -152,7 +153,8 @@ export async function 古い証を消す(request, env, 本人, 道具 = {}) {
       if (!r.ok && r.status !== 404) throw new Error('消せない ' + r.status);
     }
     return { 状態: 200, 中身: { 結果: '片付けた', 消した: 消すもの.length } };
-  } catch {
+  } catch (e) {
+    console.warn('前の証の片付け：届きませんでした', e && e.message);
     return 届かない;
   }
 }
