@@ -6,7 +6,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { 回数を受ける, 古い回数を消す, 数える名前, 一日の受け付け } from '../src/kaisu.mjs';
+import { 回数を受ける, 古い回数を消す, 数える名前, 一日の受け付け, 一日の合図 } from '../src/kaisu.mjs';
 import { D1を作る } from './helpers/d1.mjs';
 import { 中継を立てる, 出どころ } from './helpers/chukei.mjs';
 
@@ -190,4 +190,16 @@ test('数える名前は、アプリのタブと AI・登録のメール・利�
     ...['記録', '履歴', '分析', 'メンバー', '出欠', '設定', 'AI'],
     ...['登録のメール', 'お問い合わせ', '不具合の報告', '団体の登録', '団体の削除'],
   ]);
+});
+
+test('画面の回数が 1 日の上限に届いていても、お問い合わせなどの合図は数える。合図にも別の上限がある', async () => {
+  const env = { KAIZEN_DB: D1を作る() };
+  const 入れる = (団体, n) =>
+    env.KAIZEN_DB.生.prepare("INSERT INTO gamen_kaisu VALUES ('2026-12-23', '', ?, ?)").run(団体, n);
+  入れる('', 一日の受け付け);
+  入れる('*', 一日の合図 - 1);
+  await 送る(env, { 団体: 'g1', 数: { 記録: 1 } });
+  await 送る(env, { 数: { お問い合わせ: 1 } });
+  await 送る(env, { 数: { お問い合わせ: 1 } });
+  assert.deepEqual(行たち(env.KAIZEN_DB), ['2026-12-23|お問い合わせ||1']);
 });

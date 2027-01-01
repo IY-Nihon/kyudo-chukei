@@ -32,6 +32,10 @@ export const 数える名前 = [
 const 一度の行 = 8;
 /** 1 日に受ける回数。1 回で最大 9 行書くので、D1 の無料枠（1 日 10 万行の書き込み）の半分より少なく収まる */
 export const 一日の受け付け = 5000;
+/** 届いた物（1 つずつ来る）を 1 日に受ける回数と、数え先（団体の ID になり得ない字） */
+export const 一日の合図 = 1000;
+const 合図の数え先 = '*';
+const 届いた物 = new Set(['お問い合わせ', '不具合の報告', '団体の登録', '団体の削除']);
 export const 残す日数 = 31;
 const 体の上限 = 1024;
 const 一つの上限 = 200;
@@ -73,12 +77,14 @@ function 行にする(字, 今) {
 export async function 回数を受ける(request, env, 今 = Date.now()) {
   const 行たち = 行にする(await 短い体(request), 今);
   if (!行たち.length) return;
-  // その日に受けた回数（画面も団体も空の行）。上限に届いていれば、足さずに何も返さない
+  // その日に受けた回数（画面の名が空の行）。上限に届いていれば、足さずに何も返さない。届いた物（お問い合わせなど）は
+  // 別に数える：画面の回数を上限まで送りつけられても、運営者への合図は止まらない（2027-01-02）
+  const 合図だけ = 行たち.every((行) => 届いた物.has(行[1]));
   const 受けた = await env.KAIZEN_DB.prepare(
-    `INSERT INTO gamen_kaisu (hi, gamen, dantai, n) VALUES (?1, '', '', 1)
+    `INSERT INTO gamen_kaisu (hi, gamen, dantai, n) VALUES (?1, '', ?3, 1)
      ON CONFLICT DO UPDATE SET n = n + 1 WHERE n < ?2 RETURNING n`
   )
-    .bind(日本の日(今), 一日の受け付け)
+    .bind(日本の日(今), 合図だけ ? 一日の合図 : 一日の受け付け, 合図だけ ? 合図の数え先 : '')
     .first();
   if (!受けた) return;
   await env.KAIZEN_DB.prepare(
