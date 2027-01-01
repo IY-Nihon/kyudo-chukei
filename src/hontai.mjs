@@ -550,7 +550,7 @@ export default {
             const 頭 = new Headers({ 'x-goog-api-key': 鍵 });
             if (種) 頭.set('Content-Type', 種);
             if (依頼者) 頭.set('x-goog-api-client', 依頼者);
-            const 返り = await fetch(上流 + 一つ.道 + (url.search || ''), {
+            const 返り = await fetch(上流 + 一つ.道 + (通す問い(url.searchParams)), {
               method: request.method,
               headers: 頭,
               signal,
@@ -577,7 +577,7 @@ export default {
             .map((x) => x.trim())
             .filter(Boolean),
           始めの鍵: 押さえ && Number.isInteger(押さえ.鍵) ? 押さえ.鍵 : 始めの鍵を選ぶ(鍵たち.length),
-          search: url.search || '',
+          search: 通す問い(url.searchParams),
           method: request.method,
           体,
           // 写真の base64 を抜いた字（考えない体で、もう一度字にしない）
@@ -929,6 +929,32 @@ export function 判定の問いの数(文) {
 }
 
 /**
+ * 住所の「?」より後ろのうち、上流へ渡すもの。アプリが使うのは alt=sse（流し読み）だけ。
+ * そのまま渡すと、?key=… で利用者の鍵が混ざり、上流の断り（400）をこちらの鍵の不良と取り違えて、
+ * 模型を 5 分休ませたり有料の鍵へ回したりした（2027-01-02）
+ * @param {URLSearchParams} 問い
+ */
+export const 通す問い = (問い) => (問い.get('alt') === 'sse' ? '?alt=sse' : '');
+
+/**
+ * 体の "model" の名を予備に替える。写真（1〜3MB）は字にせず、バイトのまま写す（無料枠の CPU は 10 ミリ秒。2027-01-02）。
+ * 形は 判定の体を確かめる が見たあとなので、"model" は体のいちばん外にある
+ */
+function 模型の名を替える(体) {
+  const 元 = バイトに(体);
+  const 印 = new TextEncoder().encode('"model"');
+  const 名の形 = /^("model"\s*:\s*")(?:models\/)?gemini-decision-2"/;
+  for (let から = 0; ; ) {
+    const i = バイトの場所(元, 印, から);
+    if (i < 0) return 体;
+    const 合う = new TextDecoder().decode(元.subarray(i, i + 200)).match(名の形);
+    // 前の部分は ASCII だけなので、字の数とバイトの数は同じ
+    if (合う) return つなぐ(元.subarray(0, i), `${合う[1]}${判定の予備}"`, 元.subarray(i + 合う[0].length));
+    から = i + 印.length;
+  }
+}
+
+/**
  * 判定の候補（既定 → 予備）。判定は模型の名が道でなく体の中にあるので、予備へ送る体は名だけ差し替える。
  * 差し替えは使うときに 1 回だけ（体は写真入りで大きいので、JSON にほどかず字のまま替える。文字列の中の「"」は
  * 「\\"」になるので、ここの形には当たらない）
@@ -937,12 +963,7 @@ export function 判定の問いの数(文) {
 export function 判定の候補(体) {
   const 既定 = { 模型: 判定の模型, 道: 判定の道 };
   if (!体) return [既定];
-  const 体を作る = () =>
-    new TextEncoder().encode(
-      new TextDecoder()
-        .decode(体)
-        .replace(/("model"\s*:\s*")(?:models\/)?gemini-decision-2"/, `$1${判定の予備}"`)
-    );
+  const 体を作る = () => 模型の名を替える(体);
   return [既定, { 模型: 判定の予備, 道: 判定の道, 体を作る }];
 }
 

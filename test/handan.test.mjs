@@ -6,7 +6,7 @@
 import './helpers/quietStdout.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { 判定の体を確かめる, 判定の候補, 判定の模型, 判定の予備, 判定の道, 判定の上限, 上流へ送る } from '../src/hontai.mjs';
+import { 判定の体を確かめる, 判定の候補, 判定の模型, 判定の予備, 判定の道, 判定の上限, 上流へ送る, 通す問い } from '../src/hontai.mjs';
 
 const 体 = (o = {}) =>
   JSON.stringify({
@@ -147,4 +147,37 @@ test('問いの多い頼み（立ち順）は既定の模型を長く待つ。�
 test('問いの多い頼みは予備へ移らない（候補は既定の 1 つだけになる形を、判定の候補(null) で作る）', () => {
   assert.strictEqual(判定の候補(null).length, 1);
   assert.strictEqual(判定の候補(null)[0].模型, 判定の模型);
+});
+
+test('上流へ渡すのは alt=sse だけ（key などは渡さない）', () => {
+  const 見る = (q) => 通す問い(new URL('https://x.example/v1beta/a' + q).searchParams);
+  assert.equal(見る('?alt=sse'), '?alt=sse');
+  assert.equal(見る('?alt=sse&key=warui'), '?alt=sse');
+  assert.equal(見る('?key=warui'), '');
+  assert.equal(見る('?%6bey=warui&alt=json'), '');
+  assert.equal(見る(''), '');
+});
+
+test('予備の体は、写真を字にほどかずに作る（名が後ろにあっても・写真が大きくても同じ中身）', () => {
+  const 写真 = 'QUJD'.repeat(700000);
+  const 元の字 = TextDecoder.prototype.decode;
+  for (const 形 of [
+    { model: 'gemini-decision-2', input: [{ type: 'image', data: 写真 }], questions: { 一: '二「"model":"gemini-decision-2"」' } },
+    { input: [{ type: 'text', text: '"model":"gemini-decision-2"' }, { type: 'image', data: 写真 }], model: 'models/gemini-decision-2' },
+  ]) {
+    const 体 = new TextEncoder().encode(JSON.stringify(形));
+    let ほどいた = 0;
+    TextDecoder.prototype.decode = function (x, ...残り) {
+      ほどいた += x ? x.byteLength : 0;
+      return 元の字.call(this, x, ...残り);
+    };
+    let 出;
+    try {
+      出 = 判定の候補(体)[1].体を作る();
+    } finally {
+      TextDecoder.prototype.decode = 元の字;
+    }
+    assert.ok(ほどいた < 2000, `字にしたバイト ${ほどいた}`);
+    assert.deepStrictEqual(JSON.parse(new TextDecoder().decode(出)), { ...形, model: 判定の予備 });
+  }
 });
