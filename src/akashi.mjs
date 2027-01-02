@@ -25,10 +25,9 @@
 import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証, まとめて消す } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
+import { 字の欄, 真偽の欄 } from './ran.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
-const 字の欄 = (欄) => (欄 && typeof 欄.stringValue === 'string' ? 欄.stringValue : '');
-const 真偽の欄 = (欄) => !!(欄 && 欄.booleanValue === true);
 
 /** 体を読む（雲には触らない） */
 export function 頼みを読む(体) {

@@ -12,28 +12,8 @@ import {
   サービスアカウントを選ぶ,
   証の控えを忘れる,
 } from '../src/kojin.mjs';
+import { 偽のサービスアカウント } from './helpers/kumo.mjs';
 
-/** テスト用のサービスアカウント（本物の RSA の鍵。署名だけ使う） */
-async function 偽のサービスアカウント(企画 = 'kyudoscoremanager') {
-  const 組 = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify']
-  );
-  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', 組.privateKey)).toString('base64');
-  return {
-    type: 'service_account',
-    project_id: 企画,
-    client_email: `kojin@${企画}.iam.gserviceaccount.com`,
-    private_key_id: 'k1',
-    private_key: `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n`,
-  };
-}
 
 const 欄 = {
   字: (v) => ({ stringValue: v }),

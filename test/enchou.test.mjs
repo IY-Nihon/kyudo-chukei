@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { 期限を延ばす, 頼みを読む, 延ばせる持ち, 配った団体の印 } from '../src/enchou.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
+import { 偽のサービスアカウント, 欄に } from './helpers/kumo.mjs';
 
 const 企画 = 'kyudoscoremanager';
 const 今 = Date.UTC(2026, 10, 26, 3, 0, 0);
@@ -17,39 +18,9 @@ const 団の枝 = 'g'.repeat(32);
 const 共の枝 = 's'.repeat(64);
 const 見の枝 = 'v'.repeat(64);
 
-async function 偽のサービスアカウント() {
-  const 組 = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify']
-  );
-  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', 組.privateKey)).toString('base64');
-  return {
-    type: 'service_account',
-    project_id: 企画,
-    client_email: `enchou@${企画}.iam.gserviceaccount.com`,
-    private_key: `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n`,
-  };
-}
-const 鍵 = await 偽のサービスアカウント();
+const 鍵 = await 偽のサービスアカウント(企画);
 const env = { FIREBASE_SA_KEYS: JSON.stringify(鍵) };
 
-const 欄に = (o) =>
-  Object.fromEntries(
-    Object.entries(o).map(([k, v]) => [
-      k,
-      v === null
-        ? { nullValue: null }
-        : typeof v === 'boolean'
-          ? { booleanValue: v }
-          : { stringValue: String(v) },
-    ])
-  );
 
 /**
  * 偽の雲。文書 は Firestore の道 → 欄、ライブ は Realtime Database の道 → 値。書いたもの を返す。

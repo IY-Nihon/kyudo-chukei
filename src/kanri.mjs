@@ -47,6 +47,7 @@
 
 import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証, まとめて消す } from './kojin.mjs';
+import { 字の欄, 地図の欄, 一覧の欄 } from './ran.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
 /** 合言葉の長さ（字） */
@@ -71,10 +72,6 @@ export const 最初の役の部品 = {
 /** 管理者の合言葉が要る操作の部品（app の src/yaku.js の 操作 で 合言葉 のもの） */
 export const 合言葉の要る部品 = ['直す', 'メンバー'];
 
-const 字の欄 = (欄) => (欄 && typeof 欄.stringValue === 'string' ? 欄.stringValue : '');
-const 地図の欄 = (欄) => (欄 && 欄.mapValue && 欄.mapValue.fields) || {};
-const 一覧の欄 = (欄) =>
-  欄 && 欄.arrayValue ? (Array.isArray(欄.arrayValue.values) ? 欄.arrayValue.values.map(字の欄) : []) : null;
 
 /**
  * config/roles の欄（REST の fields）から、そのメンバーの役の部品。決まりの memberParts と同じ読み方

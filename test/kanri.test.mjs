@@ -18,26 +18,8 @@ import {
   D1の置き場,
 } from '../src/kanri.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
+import { 偽のサービスアカウント } from './helpers/kumo.mjs';
 
-async function 偽のサービスアカウント(企画 = 'kyudoscoremanager-stg') {
-  const 組 = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify']
-  );
-  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', 組.privateKey)).toString('base64');
-  return {
-    type: 'service_account',
-    project_id: 企画,
-    client_email: `kanri@${企画}.iam.gserviceaccount.com`,
-    private_key: `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n`,
-  };
-}
 
 /** 偽の雲。持ち主の証（owner-token）だけが private を読める。印の書き消しを控える。
  * 部員の証（member-token）では、自分の所属の証・名簿（名簿にいる人だけ）・役の文書を読める */
@@ -131,7 +113,7 @@ const 頼み = (体) =>
 
 async function 用意(今 = Date.parse('2026-11-14T03:00:00Z')) {
   証の控えを忘れる();
-  const env = { FIREBASE_SA_KEYS: JSON.stringify(await 偽のサービスアカウント()) };
+  const env = { FIREBASE_SA_KEYS: JSON.stringify(await 偽のサービスアカウント('kyudoscoremanager-stg')) };
   const 雲 = 偽の雲();
   const 置き場 = 偽の置き場();
   const 本人 = { sub: 'u1', aud: 'kyudoscoremanager-stg', auth_time: Math.floor(今 / 1000) - 60 };

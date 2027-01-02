@@ -27,6 +27,7 @@
 import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証, RTDBの範囲 } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
+import { 字の欄, 真偽の欄 } from './ran.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
 /** 選べる長さ（アプリの src/liveShare.js の 期限の選択肢 から「期限なし」を除いたもの） */
@@ -49,8 +50,6 @@ export async function 配った団体の印(団の枝) {
   return [...new Uint8Array(値)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const 字の欄 = (欄) => (欄 && typeof 欄.stringValue === 'string' ? 欄.stringValue : '');
-const 字の欄の真偽 = (欄) => !!(欄 && 欄.booleanValue === true);
 
 /**
  * 体を読んで確かめる（雲には触らない。検査できるよう外に出す）
@@ -125,7 +124,7 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
       文書を読む(`groups/${団体}`),
     ]);
     // 運営者が止めている団体（帳面の stopped）も延ばせない。口座を止めても、出ている証は最長 1 時間使える
-    if (!帳面 || 字の欄の真偽(帳面.stopped))
+    if (!帳面 || 真偽の欄(帳面.stopped))
       return { 状態: 403, 中身: { error: 'この団体のライブは延ばせません' } };
     const 匿名 = !!(本人.firebase && 本人.firebase.sign_in_provider === 'anonymous');
     let 通す = false;
@@ -138,7 +137,7 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
       // 決まりの isClaimedMember と同じく、4 桁の個人ID の証は通さない・団体のメールが確認済み
       //（/jibun と同じ。11/28 の点検：サービスアカウントで書くので決まりを通らない）
       const 四桁で終わった = /^[0-9]{4}$/.test(字の欄((証の欄 || {}).personalId));
-      const 団体がまだ = !字の欄の真偽(帳面.verified);
+      const 団体がまだ = !真偽の欄(帳面.verified);
       if (memberId && !四桁で終わった && !団体がまだ) {
         const 名簿 = await 文書を読む(`groups/${団体}/members/${encodeURIComponent(memberId)}`);
         通す = !!名簿 && 在籍しているか(名簿);

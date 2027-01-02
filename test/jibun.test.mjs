@@ -16,42 +16,12 @@ import {
   確かめの控えを忘れる,
 } from '../src/jibun.mjs';
 import { 証の控えを忘れる } from '../src/kojin.mjs';
+import { 偽のサービスアカウント, 欄に } from './helpers/kumo.mjs';
 
 const 企画 = 'kyudoscoremanager';
 const 根の名 = `projects/${企画}/databases/(default)/documents`;
 
-/** テスト用のサービスアカウント（本物の RSA の鍵。署名だけ使う） */
-async function 偽のサービスアカウント() {
-  const 組 = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify']
-  );
-  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', 組.privateKey)).toString('base64');
-  return {
-    type: 'service_account',
-    project_id: 企画,
-    client_email: `jibun@${企画}.iam.gserviceaccount.com`,
-    private_key: `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n`,
-  };
-}
 
-// ── Firestore の REST の値を作る ──
-const 値 = (v) => {
-  if (v === null) return { nullValue: null };
-  if (typeof v === 'string') return { stringValue: v };
-  if (typeof v === 'boolean') return { booleanValue: v };
-  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
-  if (v instanceof Date) return { timestampValue: v.toISOString() };
-  if (Array.isArray(v)) return { arrayValue: { values: v.map(値) } };
-  return { mapValue: { fields: 欄に(v) } };
-};
-const 欄に = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, 値(v)]));
 
 /** 偽の雲。文書 は 道（/groups/…）→ ふつうの値の表 */
 /** 偽の雲が問い合わせに答える時刻（readTime） */
@@ -181,7 +151,7 @@ async function 呼ぶ(体, 文書 = 団体の文書(), 本人を替える = {}, 
   証の控えを忘れる();
   if (!控えを残す) 確かめの控えを忘れる();
   const 雲 = 偽の雲(文書);
-  const env = { FIREBASE_SA_KEYS: JSON.stringify({ [企画]: await 偽のサービスアカウント() }) };
+  const env = { FIREBASE_SA_KEYS: JSON.stringify({ [企画]: await 偽のサービスアカウント(企画) }) };
   const 結果 = await 自分の記録を返す(
     頼み(体),
     env,

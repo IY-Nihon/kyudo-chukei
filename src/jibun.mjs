@@ -43,6 +43,7 @@
 import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証 } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
+import { 字の欄 as 字, 真偽の欄 as 真偽, 中身に } from './ran.mjs';
 
 /** 1 回で返す記録の数の上限（CPU の上限に収めるため。上の「無料枠」） */
 export const ページ = 25;
@@ -82,30 +83,6 @@ const 文書のidか = (id) =>
   id !== '..';
 const 四桁の形 = /^[0-9]{4}$/;
 
-// ── Firestore の REST の値を、ふつうの値に直す（日時はミリ秒） ──
-function 値に(欄) {
-  if (!欄 || typeof 欄 !== 'object') return undefined;
-  if ('stringValue' in 欄) return 欄.stringValue;
-  if ('integerValue' in 欄) return Number(欄.integerValue);
-  if ('doubleValue' in 欄) return Number(欄.doubleValue);
-  if ('booleanValue' in 欄) return !!欄.booleanValue;
-  if ('nullValue' in 欄) return null;
-  if ('timestampValue' in 欄) return Date.parse(欄.timestampValue);
-  if ('arrayValue' in 欄) return ((欄.arrayValue && 欄.arrayValue.values) || []).map(値に);
-  if ('mapValue' in 欄) return 中身に((欄.mapValue && 欄.mapValue.fields) || {});
-  return undefined;
-}
-/** 文書の fields を、ふつうの値の表に直す */
-export function 中身に(欄たち) {
-  const 出 = {};
-  for (const [鍵, 欄] of Object.entries(欄たち || {})) {
-    const 値 = 値に(欄);
-    if (値 !== undefined) 出[鍵] = 値;
-  }
-  return 出;
-}
-const 字 = (欄) => (欄 && typeof 欄.stringValue === 'string' ? 欄.stringValue : '');
-const 真偽 = (欄) => !!(欄 && 欄.booleanValue === true);
 /** lastModified が日時型ならその文字（続きにそのまま使う。ナノ秒まで保つ）。数の古い形は null */
 const 日時の字 = (文書) => {
   const 欄 = 文書 && 文書.fields && 文書.fields.lastModified;
