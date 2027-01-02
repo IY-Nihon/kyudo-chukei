@@ -34,7 +34,7 @@ import { 時間つきfetch } from './matsu.mjs';
 import { 印を強いるか } from './kagi.mjs';
 import { 在籍の状態 } from './zaiseki.mjs';
 import { 設定を読む, 団体を止めているか, 部員を止めているか } from './unei.mjs';
-import { 字の欄 as 字, 真偽の欄 as 真偽, 時刻の欄 as 時刻 } from './ran.mjs';
+import { 字の欄 as 字, 真偽の欄 as 真偽, 時刻の欄 as 時刻, 文書の根 } from './ran.mjs';
 
 // 今ある団体の確認の猶予（11/10 まで）と 4 桁の個人ID（12/2 まで）は、期限が過ぎたので 12/4 に外した。
 // 4 桁の鍵・4 桁の証は、いつでも断る（決まりの isClaimedMember・アプリの src/kojinId.js と同じ）
@@ -229,7 +229,7 @@ export async function 部員を確かめる(request, env, 本人, 道具) {
     残す('届かない');
     return { 状態: 503, 中身: { error: 'いまは確かめられません。少し待ってからお試しください' } };
   }
-  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
+  const 根 = 文書の根(本人.aud);
   const 読む = async (道) => {
     const r = await 送る(根 + 道, { headers: { Authorization: 'Bearer ' + 証 } });
     if (r.status === 404) return null;

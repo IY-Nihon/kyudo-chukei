@@ -47,7 +47,7 @@
 
 import { 時間つきfetch } from './matsu.mjs';
 import { サービスアカウントを選ぶ, サービスの証, まとめて消す } from './kojin.mjs';
-import { 字の欄, 地図の欄, 一覧の欄 } from './ran.mjs';
+import { 字の欄, 地図の欄, 一覧の欄, 文書の根 } from './ran.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
 /** 合言葉の長さ（字） */
@@ -210,7 +210,7 @@ export async function 管理者を確かめる(request, env, 本人, 証, 道具
   const 送る = 道具.送る || 時間つきfetch;
   const 置き場 = 道具.置き場 || (env.KAIZEN_DB ? D1の置き場(env.KAIZEN_DB) : null);
   if (!置き場) return { 状態: 503, 中身: { error: 'いまは確かめられません' } };
-  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
+  const 根 = 文書の根(本人.aud);
 
   // 持ち主か：その人の証で、団体の private（持ち主だけが読める）を読めるか。文書が無くても読むのを許されれば 404。
   // 持ち主でなければ、運営の役の人か（所属の証・名簿・役をその人の証で読む）。どちらでもなければ断る

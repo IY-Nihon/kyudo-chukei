@@ -39,3 +39,7 @@ export function 中身に(欄たち) {
   }
   return 出;
 }
+
+/** その企画の Firestore の文書の根 */
+export const 文書の根 = (企画) =>
+  `https://firestore.googleapis.com/v1/projects/${企画}/databases/(default)/documents`;

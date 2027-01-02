@@ -48,6 +48,7 @@
  *   （1.5・3 秒の 2 回では足りず、配信した日にまた 503 が使う人まで届いた。2026-09-20）
  */
 
+import { 文書の根 } from './ran.mjs';
 import { 時間つきfetch } from './matsu.mjs';
 import { 同時に送る, 分の上限か, 断られた鍵を書く } from './douji.mjs';
 import { 保存を受ける, 古い保存を消す, 文の上限 } from './hozon.mjs';
@@ -1930,7 +1931,7 @@ export async function 通してよい人かと団体(本人, 証, 道具 = {}) {
 
 /** その人の証で Firestore を読む口。(道, 問い?) → Response */
 function 本人として読む(本人, 証, 印) {
-  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
+  const 根 = 文書の根(本人.aud);
   return (道, 中身) =>
     時間つきfetch(根 + 道, {
       method: 中身 ? 'POST' : 'GET',

@@ -25,9 +25,10 @@
  *   新しい期限は、配った枝と閲覧の枝の期限（live_limits）と、盤面・閲覧用の写し・団体の枝の道しるべの 期限 に書く
  */
 import { 時間つきfetch } from './matsu.mjs';
-import { サービスアカウントを選ぶ, サービスの証, RTDBの範囲 } from './kojin.mjs';
+import { サービスの証, RTDBの範囲 } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
-import { 字の欄, 真偽の欄 } from './ran.mjs';
+import { 字の欄, 真偽の欄, 文書の根 } from './ran.mjs';
+import { 頼みを受ける, 文書を読む口 } from './uketsuke.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
 /** 選べる長さ（アプリの src/liveShare.js の 期限の選択肢 から「期限なし」を除いたもの） */
@@ -72,22 +73,11 @@ export function 頼みを読む(体) {
  * @param {{送る?: Function, 今?: number, RTDBの根?: string}} 道具
  */
 export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
-  const 鍵束 = サービスアカウントを選ぶ(env.FIREBASE_SA_KEYS, 本人.aud);
-  if (!鍵束) return { 状態: 404, 中身: { error: 'この道は中継しません' } };
-  if (request.method !== 'POST') return { 状態: 405, 中身: { error: 'POST で呼んでください' } };
-  if (Number(request.headers.get('Content-Length') || 0) > 2048)
-    return { 状態: 413, 中身: { error: '大きすぎます' } };
-  let 頼み;
-  try {
-    頼み = 頼みを読む(JSON.parse((await request.text()).slice(0, 2048)));
-  } catch {
-    頼み = null;
-  }
-  if (!頼み) return { 状態: 400, 中身: { error: '形が違います' } };
+  const { 断り, 鍵束, 頼み } = await 頼みを受ける(request, env, 本人.aud, 頼みを読む, 2048);
+  if (断り) return 断り;
   const { 団体, 名前, 持ち } = 頼み;
   const 送る = 道具.送る || 時間つきfetch;
   const 今 = 道具.今 || Date.now();
-  const 文書の根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
   const RTDBの根 = (道具.RTDBの根 || `https://${本人.aud}-default-rtdb.firebaseio.com`).replace(/\/+$/, '');
   const 届かない = { 状態: 503, 中身: { error: 'いまは延ばせません。少し待ってからお試しください' } };
 
@@ -102,12 +92,7 @@ export async function 期限を延ばす(request, env, 本人, 道具 = {}) {
     console.warn('ライブの延長：届きませんでした', e && e.message);
     return 届かない;
   }
-  const 文書を読む = async (道) => {
-    const r = await 送る(`${文書の根}/${道}`, { headers: { Authorization: 'Bearer ' + 文書の証 } });
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error('届かない ' + r.status);
-    return (await r.json()).fields || {};
-  };
+  const 文書を読む = 文書を読む口(文書の根(本人.aud), { Authorization: 'Bearer ' + 文書の証 }, 送る);
   const RTDBの道 = (道) => `${RTDBの根}/${道.split('/').map(encodeURIComponent).join('/')}.json`;
   const RTDBを読む = async (道, 浅く = false) => {
     const r = await 送る(RTDBの道(道) + (浅く ? '?shallow=true' : ''), {

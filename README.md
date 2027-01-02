@@ -143,7 +143,7 @@ npx wrangler d1 execute kyudo-kaizen --remote --command "SELECT appcheck, count(
 
 ```bash
 npx wrangler login                       # 一度だけ
-npx wrangler deploy                      # 配る
+npm run deploy                           # 配る（検査 → D1 の移行 → 中継 の順。wrangler の版は package.json で決めてある）
 npx wrangler secret put GEMINI_API_KEY   # 鍵を置く／替える（一度だけ。束には入れない）
 npx wrangler secret put GEMINI_API_KEYS  # 追加の鍵（, 区切り）。ファイルから流すなら  … | npx wrangler secret put GEMINI_API_KEYS
 node scripts/kagi-tameshi.mjs            # 鍵を 1 本ずつ確かめ、使える鍵だけを GEMINI_API_KEYS に入れる（--miru は確かめるだけ。配っていない新しい版があると登録できない）
@@ -164,7 +164,7 @@ push すると GitHub が同じ検査を流す（`.github/workflows/test.yml`）
 改善のための保存の D1（`kyudo-kaizen-stg`）と KV も本番と分けてある。1 時間ごとの見回りは置かない。
 
 ```bash
-npx wrangler deploy --env stg                                        # 配る
+npm run deploy:stg                                                   # 配る（検査 → D1 の移行 → 中継 の順）
 npx wrangler secret put GEMINI_API_KEYS --env stg                    # 本番の鍵のうち 3 つ（, 区切り）
 npx wrangler secret put FIREBASE_SA_KEYS --env stg < 検証環境の鍵.json  # 部員のログイン・管理者の合言葉・自分の記録
 npx wrangler d1 migrations apply kyudo-kaizen-stg --env stg --remote # D1 の形（本番の D1 に足したら、こちらにも）

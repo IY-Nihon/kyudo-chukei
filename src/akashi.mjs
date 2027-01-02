@@ -23,9 +23,10 @@
  *   決まりで持ち主と管理者モードの運営などに絞ってあるので、ここは広めでよい（消すのは合わない証だけ）
  */
 import { 時間つきfetch } from './matsu.mjs';
-import { サービスアカウントを選ぶ, サービスの証, まとめて消す } from './kojin.mjs';
+import { サービスの証, まとめて消す } from './kojin.mjs';
 import { 在籍しているか } from './zaiseki.mjs';
-import { 字の欄, 真偽の欄 } from './ran.mjs';
+import { 字の欄, 真偽の欄, 文書の根 } from './ran.mjs';
+import { 頼みを受ける, 文書を読む口 } from './uketsuke.mjs';
 
 const IDの形 = /^[0-9A-Za-z_-]{1,64}$/;
 
@@ -66,22 +67,12 @@ export function 古い証か(証の欄, 鍵たち) {
  * @param {{送る?: Function, 今?: number}} 道具
  */
 export async function 古い証を消す(request, env, 本人, 道具 = {}) {
-  const 鍵束 = サービスアカウントを選ぶ(env.FIREBASE_SA_KEYS, 本人.aud);
-  if (!鍵束) return { 状態: 404, 中身: { error: 'この道は中継しません' } };
-  if (request.method !== 'POST') return { 状態: 405, 中身: { error: 'POST で呼んでください' } };
-  if (Number(request.headers.get('Content-Length') || 0) > 1024)
-    return { 状態: 413, 中身: { error: '大きすぎます' } };
-  let 頼み;
-  try {
-    頼み = 頼みを読む(JSON.parse((await request.text()).slice(0, 1024)));
-  } catch {
-    頼み = null;
-  }
-  if (!頼み) return { 状態: 400, 中身: { error: '形が違います' } };
+  const { 断り, 鍵束, 頼み } = await 頼みを受ける(request, env, 本人.aud, 頼みを読む, 1024);
+  if (断り) return 断り;
   const { 団体, memberId } = 頼み;
   const 送る = 道具.送る || 時間つきfetch;
   const 今 = 道具.今 || Date.now();
-  const 根 = `https://firestore.googleapis.com/v1/projects/${本人.aud}/databases/(default)/documents`;
+  const 根 = 文書の根(本人.aud);
   const 届かない = { 状態: 503, 中身: { error: 'いまは片付けられません。少し待ってからお試しください' } };
 
   let 証;
@@ -92,12 +83,7 @@ export async function 古い証を消す(request, env, 本人, 道具 = {}) {
     return 届かない;
   }
   const 頭 = { Authorization: 'Bearer ' + 証, 'Content-Type': 'application/json' };
-  const 文書を読む = async (道) => {
-    const r = await 送る(`${根}/${道}`, { headers: 頭 });
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error('届かない ' + r.status);
-    return (await r.json()).fields || {};
-  };
+  const 文書を読む = 文書を読む口(根, 頭, 送る);
   /** 問い合わせ（親の道・集まりの名・等しい欄の組）→ 文書の並び */
   const 問う = async (親, 集まり, 等しい) => {
     const 条件 = Object.entries(等しい).map(([欄, 値]) => ({

@@ -1,0 +1,15 @@
+{
+  "name": "kyudo-chukei",
+  "private": true,
+  "type": "module",
+  "description": "弓道部的中ノートの中継（Cloudflare Workers）。部品は使わない。ここは検査と、配る順番・wrangler の版を決めるためだけにある",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test --require ./test/helpers/quietStdout.cjs test/*.test.mjs",
+    "check": "npx --yes wrangler@4.177.0 deploy --dry-run",
+    "deploy": "npm test && npx --yes wrangler@4.177.0 d1 migrations apply kyudo-kaizen --remote && npx --yes wrangler@4.177.0 deploy",
+    "deploy:stg": "npm test && npx --yes wrangler@4.177.0 d1 migrations apply kyudo-kaizen-stg --env stg --remote && npx --yes wrangler@4.177.0 deploy --env stg"
+  }
+}

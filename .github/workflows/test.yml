@@ -28,3 +28,6 @@ jobs:
         with:
           node-version: 24
       - run: node --test test/*.test.mjs
+      # 配る束になるか（読み込みの書き違い・wrangler.toml の誤り）。配りはしない。鍵も要らない
+      - run: npm run check
+      - run: npm run check -- --env stg
